@@ -4,7 +4,7 @@
 [![Status](https://img.shields.io/badge/Stage-R1.1_Completed-green.svg)](mmg-next/PROJECT_STATUS.md)
 [![Tests](https://img.shields.io/badge/Tests-44%2F44_Core_PASS-success.svg)](mmg-next/packages/)
 
-> **A universal, modular mathematical core for computational geometry research. Designed to support multiple geometric models, rigorous numerical computation, evidence-aware verification, and the development of specialized interactive research environments. Includes the Möbius Geometry Stand as the first reference geometric model and research application.**
+> **A universal, modular mathematical core for computational geometry research. Designed to support multiple geometric models, rigorous numerical computation, evidence-aware verification, and the development of specialized interactive research environments. Includes the Möbius Geometry Stand as the first historical reference application and source of read-only regression fixtures.**
 
 ---
 
@@ -17,12 +17,12 @@ MMG Next is structured around three distinct architectural tiers, enforcing a cl
 │ Tier 3: Specialized Research Stands & Applications           │
 │ (Interactive UI, 3D Viewers, Experiments, Visualization)    │
 └──────────────────────────────▲──────────────────────────────┘
-                               │ uses
+                               │ uses (Planned)
 ┌──────────────────────────────┴──────────────────────────────┐
 │ Tier 2: Geometric Models                                    │
 │ (Möbius Surface, Torus, Sphere, Catenoid, Paraboloid)       │
 └──────────────────────────────▲──────────────────────────────┘
-                               │ interfaces with
+                               │ interfaces with (Specified)
 ┌──────────────────────────────┴──────────────────────────────┐
 │ Tier 1: Universal Mathematical Core (`@mmg-next/*`)         │
 │ (Contracts, Evidence, Numerics, Dual2, Interval Arithmetic) │
@@ -32,18 +32,18 @@ MMG Next is structured around three distinct architectural tiers, enforcing a cl
 1. **Tier 1 — Universal Mathematical Core (`mmg-next/packages/`):**
    Surface-agnostic computational engine providing mathematical contracts (`@mmg-next/contracts`), certification lattices & promotion guards (`@mmg-next/evidence`), IEEE-754 interval arithmetic, and second-order automatic differentiation (`@mmg-next/numerics`).
 2. **Tier 2 — Geometric Models:**
-   Parametric surface specifications defining domain bounds, quotient topology seam rules, and evaluation functions mapping parameters to 3D geometry.
+   Parametric surface specifications defining domain bounds, quotient topology seam rules, and evaluation functions mapping parameters to 3D geometry. *(Note: The Möbius geometric adapter for MMG Next is currently **PLANNED / SPECIFIED**, not yet implemented).*
 3. **Tier 3 — Specialized Research Stands & Applications:**
-   Interactive user applications and visualization environments (such as the Möbius Geometry Stand) that consume the core and geometric models to perform visual analysis and computational experiments.
+   Interactive user applications and visualization environments.
 
 ---
 
-## 2. Role of the Möbius Project in MMG Next
+## 2. Role of the Möbius Project & Regression Fixtures
 
-The historical **Möbius Geometry Stand** (`mobius-geometry-stand`, version `2.4.0-r2.1`) is preserved in this repository in its own right, serving multiple essential roles:
-- **Reference Geometric Model:** Demonstrates how non-orientable topology and seam mapping are formalized.
-- **Reference Research Application:** Provides an interactive 3D WebGL / 2D atlas laboratory for differential geometry.
-- **Regression Fixture Source:** Historical numerical derivative samples are stored as read-only regression fixtures (`mmg-next/fixtures/classic-regression/`) with SHA-256 provenance hashes to guarantee backward stability without entangling runtime dependencies.
+The historical **Möbius Geometry Stand** (`mobius-geometry-stand`, version `2.4.0-r2.1`) is preserved in this repository as:
+- **First Historical Reference Application:** An independent interactive laboratory demonstrating differential geometry of the Möbius strip.
+- **Source of Read-Only Regression Fixtures:** Historical numerical derivative samples are stored as regression fixtures in `mmg-next/fixtures/classic-regression/` (provenance commit `40499de4934811c47b5932f0359c73accb1dc2ad`, SHA-256 `97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c`). 
+- **Important Note:** The Classic application does **not** have a runtime dependency on, nor does it consume, MMG Next core packages. Core numerics and contracts are independently tested and verified.
 
 ---
 

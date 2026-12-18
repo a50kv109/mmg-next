@@ -8,12 +8,12 @@ MMG Next is designed as a universal, modular mathematical computational engine. 
 │ Tier 3: Specialized Research Stands & Applications           │
 │ (Interactive UI, 3D Viewers, Experiments, Visualization)    │
 └──────────────────────────────▲──────────────────────────────┘
-                               │ uses
+                               │ uses (Planned)
 ┌──────────────────────────────┴──────────────────────────────┐
 │ Tier 2: Geometric Models                                    │
 │ (Möbius Surface, Torus, Sphere, Catenoid, Paraboloid)       │
 └──────────────────────────────▲──────────────────────────────┘
-                               │ interfaces with
+                               │ interfaces with (Specified)
 ┌──────────────────────────────┴──────────────────────────────┐
 │ Tier 1: Universal Mathematical Core (`@mmg-next/*`)         │
 │ (Contracts, Evidence, Numerics, Dual2, Interval Arithmetic) │
@@ -33,10 +33,12 @@ The core is entirely agnostic to any specific geometric surface or visualization
 ## 3. Tier 2: Geometric Models
 Geometric models describe specific mathematical manifolds and map them to MMG Next core contracts.
 - **Role:** Provide parametric surface equations $(x(u,v), y(u,v), z(u,v))$, parameter domain specs, and quotient topology rules.
-- **Möbius Reference Model:** The Möbius strip is the first concrete geometric model implemented in this architecture, serving to test non-orientable topology and seam mapping. Future models (Torus, Sphere, Catenoid) will implement the same `SurfaceModel` interface without altering Tier 1 code.
+- **Möbius Geometric Model for MMG Next:** **PLANNED / SPECIFIED**. The formal mathematical parametrization of the Möbius strip intended to interface with MMG Next contracts. (Note: The Classic application does **not** currently consume MMG Next core services at runtime).
+- **Future Models:** Torus, Sphere, Catenoid, and Paraboloid are planned to implement the `SurfaceModel` interface.
 
 ---
 
 ## 4. Tier 3: Specialized Research Stands & Applications
 Research applications provide interactive exploration, visualization (e.g., Three.js / WebGL / React), parameter sliders, and diagnostic reporting.
-- **Möbius Geometry Stand (Classic / Next):** Acts as the primary reference research stand demonstrating how UI applications consume mathematical core services and geometric model definitions.
+- **Möbius Classic Stand:** **IMPLEMENTED / PRESERVED** as a historical reference application. It serves as an empirical verification baseline and source of read-only regression fixtures (SHA-256 `97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c`), but does not have a runtime dependency on MMG Next core packages.
+- **Möbius Research Stand (Integrated with MMG Next):** **PLANNED**. A future refactored application integrating MMG Next core services.
