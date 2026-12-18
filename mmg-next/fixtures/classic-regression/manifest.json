@@ -1,0 +1,15 @@
+{
+  "manifestVersion": "1.0.0",
+  "fixtureFile": "r21_derivatives_sample.json",
+  "fixtureSha256": "97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c",
+  "sampleCount": 60,
+  "provenance": {
+    "sourceRepo": "mobius-geometry-stand",
+    "sourceCommitSha": "40499de4934811c47b5932f0359c73accb1dc2ad",
+    "sourceExtendedManifestSha256": "f8a4ca2b554f5df2d0471d32919e3ebcf20e42cfbe313986d94890b4e57790a7",
+    "sourceFilePath": "src/math/mobius.ts",
+    "sourceFileSha256": "f73aa3a9dd6a4b622f9e6e43218a1606f4ead74dbff330df8ccb307e7b88b07a",
+    "exportMode": "READ_ONLY_ONE_TIME_SNAPSHOT",
+    "exportProcedure": "One-time read-only tsx evaluation of evaluateMobiusDerivatives on 60 deterministic (u, v, params) points; zero files modified in mobius-geometry-stand."
+  }
+}

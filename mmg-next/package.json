@@ -1,0 +1,29 @@
+{
+  "name": "mmg-next",
+  "version": "0.1.0-r1.1",
+  "private": true,
+  "type": "module",
+  "description": "MMG Next — Independent universal headless mathematical kernel for parametric geometry research",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "build": "tsc -b",
+    "clean": "rm -rf packages/*/dist packages/*/tsconfig.tsbuildinfo",
+    "typecheck": "tsc -b && tsc -p tsconfig.typecheck.json --noEmit",
+    "check:boundaries": "tsx scripts/checkImportBoundaries.ts",
+    "test:contracts": "tsx --test packages/contracts/src/*.test.ts",
+    "test:evidence": "tsx --test packages/evidence/src/*.test.ts",
+    "test:numerics": "tsx --test packages/numerics/src/primitives/*.test.ts packages/numerics/src/solvers/*.test.ts",
+    "test:boundaries": "tsx --test scripts/checkImportBoundaries.test.ts",
+    "test": "npm run build && npm run check:boundaries && tsx --test packages/contracts/src/*.test.ts packages/evidence/src/*.test.ts packages/numerics/src/primitives/*.test.ts packages/numerics/src/solvers/*.test.ts scripts/checkImportBoundaries.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.8.2"
+  }
+}

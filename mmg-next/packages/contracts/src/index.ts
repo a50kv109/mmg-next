@@ -1,0 +1,104 @@
+export { CONTRACT_VERSION } from './version.js';
+
+export {
+  float64ToHex,
+  float64ToRawHex,
+  hexToFloat64,
+  type Vec3,
+  type UVPoint,
+  type SurfaceJet2,
+} from './mathPrimitives.js';
+
+export {
+  EVIDENCE_TIER_RANK,
+  INDEPENDENCE_LEVEL_RANK,
+  type EvidenceTier,
+  type IndependenceLevel,
+  type RegisteredTheoremId,
+  type CertificationProof,
+  type EvidenceRecord,
+  type EvidenceRejectionCode,
+  type PromotionResult,
+} from './evidence.js';
+
+export {
+  makeDomainError,
+  makeNotEvaluatedEvidence,
+  makeVerifiedContractEvidence,
+  type NumericalStatus,
+  type DomainErrorCode,
+  type DomainError,
+  type ComputeResult,
+} from './uncertainty.js';
+
+export {
+  type IntervalCertification,
+  type IntervalStatus,
+  type IntervalFlag,
+  type Interval,
+  type IntervalResult,
+  type Vec3IntervalResult,
+} from './interval.js';
+
+export {
+  type Dual2Status,
+  type Dual2Flag,
+  type Dual2Values,
+  type Dual2,
+  type Vec3Dual2Result,
+} from './dual2Types.js';
+
+export {
+  BOUNDARY_SIDES,
+  validateParameterDomain,
+  type BoundarySide,
+  type ParameterDomainSpec,
+} from './domain.js';
+
+export {
+  validateTopologySpec,
+  createQuotientTopology,
+  type EdgeTopologyRule,
+  type TopologyIntrinsicInvariants,
+  type QuotientTopologyData,
+  type SeamTransition,
+  type QuotientTopologySpec,
+} from './topology.js';
+
+export {
+  createValidatedParams,
+  verifyValidatedParamsForModel,
+  type ValidatedParams,
+  type ParameterDescriptor,
+  type SpatialTransformSpec,
+  type CharacteristicScales,
+  type SurfaceModel,
+} from './surfaceModel.js';
+
+export {
+  canonicalizeValue,
+  serializeCanonicalPayload,
+  computeCanonicalStateId,
+  computeCanonicalStateIdSafe,
+  type CanonicalStateId,
+  type CanonicalDomainInput,
+  type CanonicalTopologyInput,
+  type CanonicalStatePayload,
+  type CanonicalJsonValue,
+} from './canonicalStateId.js';
+
+export {
+  type LocalDifferentialMetrics,
+  type GeometryEngineContract,
+  type RegularityVerdict,
+  type RegularityReport,
+  type RegularityEngineContract,
+  type SelfIntersectionVerdict,
+  type IntersectionReport,
+  type IntersectionEngineContract,
+  type GlobalGeometricClass,
+  type ClassificationReport,
+  type ClassificationEngineContract,
+  type DiscrepancyVerdict,
+  type DiscrepancyEntry,
+} from './stubs.js';

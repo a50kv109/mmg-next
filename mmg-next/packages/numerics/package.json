@@ -1,0 +1,25 @@
+{
+  "name": "@mmg-next/numerics",
+  "version": "0.1.0-r1.1",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./primitives": {
+      "types": "./dist/primitives/index.d.ts",
+      "import": "./dist/primitives/index.js"
+    },
+    "./solvers": {
+      "types": "./dist/solvers/index.d.ts",
+      "import": "./dist/solvers/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": ["dist"],
+  "dependencies": {
+    "@mmg-next/contracts": "*",
+    "@mmg-next/evidence": "*"
+  }
+}
