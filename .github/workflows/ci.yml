@@ -6,8 +6,8 @@ on:
   pull_request:
 
 jobs:
-  verify:
-    name: Typecheck, Tests, GRVL, E-01, Golden Tests, Baseline & Build
+  verify-classic:
+    name: Classic Verification (Baseline, Lint, Tests, GRVL, E-01, Golden, Build)
     runs-on: ubuntu-latest
 
     steps:
@@ -16,24 +16,24 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Setup Node.js 22 (for node:test & Vite)
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Setup Bun (for reproducible bun.lock install)
+      - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
-      - name: Install dependencies (frozen bun.lock)
+      - name: Install root dependencies
         run: bun install --frozen-lockfile
 
       - name: Verify Frozen Math Core R2.1 Baseline Manifest (28 files SHA-256)
         run: npm run verify:baseline
 
-      - name: TypeScript typecheck (tsc --noEmit)
+      - name: TypeScript typecheck (Classic)
         run: npm run lint
 
-      - name: Run full headless unit & Stage C1.1 test suite
+      - name: Run full headless unit & Stage C1.1 test suite (Classic)
         run: npm run test
 
       - name: Run GRVL validation test suite
@@ -47,3 +47,27 @@ jobs:
 
       - name: Production build (Vite)
         run: npm run build
+
+  verify-mmg-next:
+    name: MMG Next Core Verification (Typecheck, Tests, Import Boundaries)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install MMG Next workspace dependencies
+        run: npm install --prefix mmg-next
+
+      - name: Run MMG Next typecheck & boundary check
+        run: npm --prefix mmg-next run typecheck
+
+      - name: Run MMG Next unit test suite
+        run: npm --prefix mmg-next run test
