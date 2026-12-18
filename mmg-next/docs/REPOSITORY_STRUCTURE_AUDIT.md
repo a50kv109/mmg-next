@@ -7,5 +7,5 @@ An inspection of the repository reveals two historical layers coexisting in the 
 
 ## 2. Decoupling Rules & Boundaries
 - **No Circular Imports:** MMG Next core packages (`@mmg-next/*`) import zero files from the Classic stand (`src/` or root application code).
-- **Classic as Regression Fixture:** Historical derivative samples from Classic R2.1 are preserved strictly as read-only regression fixtures (`mmg-next/fixtures/classic-regression/`) with SHA-256 provenance hashes (`97971adb...`).
-- **Unified Vision:** As established in architectural alignment, Classic is not an enemy or foreign body; it is the historical predecessor and the first reference research application that will eventually integrate with MMG Next core contracts.
+- **Classic as Regression Fixture Source:** Classic remains an independent historical application. Its regression fixtures are read-only data (`mmg-next/fixtures/classic-regression/`, SHA-256 `97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c`).
+- **Independent Future Stand:** Classic itself is not scheduled for runtime integration or upgrade. Instead, a future refactored research stand will be developed as a separate Tier 3 application consuming MMG Next core contracts.

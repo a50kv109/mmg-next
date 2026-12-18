@@ -1,7 +1,9 @@
 # Möbius Reference Model: From Classic to MMG Next
 
 ## 1. Overview
-The Möbius strip is the inaugural reference geometric model in MMG Next. To maintain clarity and historical integrity, we distinguish three aspects of the Möbius project:
+The Möbius strip is the first planned reference geometric model for MMG Next. Its formal adapter remains PLANNED / SPECIFIED and has not yet been implemented or integrated with the core. 
+
+To maintain clarity and historical integrity, we distinguish three distinct aspects of the Möbius project:
 
 ### A. Möbius Classic (Historical Stand)
 - **Status:** IMPLEMENTED / PRESERVED.
@@ -14,4 +16,4 @@ The Möbius strip is the inaugural reference geometric model in MMG Next. To mai
 
 ### C. Möbius Research Stand (Tier 3)
 - **Status:** PLANNED.
-- **Description:** The future refactored interactive research application that will utilize MMG Next core services and the Möbius geometric model.
+- **Description:** A future refactored research application that will consume MMG Next core services and the Möbius geometric model. This future stand is a separate Tier 3 application, not an upgrade or runtime modification of Classic.
