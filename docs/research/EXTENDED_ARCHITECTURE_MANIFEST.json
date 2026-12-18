@@ -23,7 +23,7 @@
   ],
   "fileCount": 27,
   "aggregationAlgorithm": "sha256sum <files> | sha256sum (canonical lines '<sha256>  <path>\\n' in listed array order)",
-  "aggregateSha256": "b3b230e1fa9d6156c25719d154594dfaf7d30316c6f20bd213fc82de7b371494",
+  "aggregateSha256": "39b670cb03f3c47cef19071db784c706b061d1a60639c696c669d8c65a2fea7d",
   "files": [
     {
       "path": "package.json",
@@ -31,7 +31,7 @@
     },
     {
       "path": "scripts/r2_1Baseline.ts",
-      "sha256": "9df86903cce1a8131b442f25b6ff267df75fb266c1d110cb2bc39e4410034d7e"
+      "sha256": "007662578b58d571273d8d526b01a8475a0ee66daa4f2f47ed54b9707d2ce803"
     },
     {
       "path": "scripts/verifyBaselineManifest.ts",
