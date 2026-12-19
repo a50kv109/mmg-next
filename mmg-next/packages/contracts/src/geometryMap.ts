@@ -4,7 +4,8 @@ import type { QuotientTopologySpec } from './topology.js';
 import { createDomainModel, type DomainCompactness, type DomainModel } from './domainModel.js';
 import type { SurfaceJet2, Vec3 } from './mathPrimitives.js';
 import type { Dual2, Vec3Dual2Result } from './dual2Types.js';
-import type { Interval, Vec3IntervalResult } from './interval.js';
+import type { Interval, IntervalResult, Vec3IntervalResult } from './interval.js';
+import type { Vec3IntervalDual1Result } from './intervalDual1Types.js';
 import type { EvidenceRecord } from './evidence.js';
 import {
   verifyValidatedParamsForModel,
@@ -42,6 +43,8 @@ export type LocusRegularityNature =
 
 export type LocusParameterConstraint =
   | { readonly kind: 'ISOPARAM_CONSTANT'; readonly axis: 'u' | 'v'; readonly value: number }
+  | { readonly kind: 'ISOPARAM_INTERVAL'; readonly axis: 'u' | 'v'; readonly range: Interval }
+  | { readonly kind: 'POINT'; readonly u: number; readonly v: number }
   | { readonly kind: 'IMPLICIT_DESCRIPTION'; readonly description: string };
 
 /**
@@ -95,6 +98,11 @@ export interface GeometryMap<P extends Record<string, unknown> = Record<string, 
   evaluateDual2?(u: Dual2, v: Dual2, params: ValidatedParams<P>): Vec3Dual2Result;
   evaluateJet2Analytical?(u: number, v: number, params: ValidatedParams<P>): ComputeResult<SurfaceJet2>;
   evaluateInterval?(u: Interval, v: Interval, params: ValidatedParams<P>): Vec3IntervalResult;
+  evaluateIntervalDual1?(
+    u: IntervalResult,
+    v: IntervalResult,
+    params: ValidatedParams<P>
+  ): Vec3IntervalDual1Result;
 
   getDeclaredSingularities?(params: ValidatedParams<P>): readonly DeclaredSingularityLocus[];
   getDeclaredRegularityProfile?(params: ValidatedParams<P>): MapRegularityProfile;

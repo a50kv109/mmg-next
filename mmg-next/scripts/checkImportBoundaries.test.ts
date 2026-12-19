@@ -110,3 +110,21 @@ test('enforces @mmg-next/topology isolation from UI, numerics, and reverse contr
   }
 });
 
+test('enforces @mmg-next/geometry isolation from UI, topology, and reverse imports', () => {
+  const dir = createTempRepo({
+    'packages/contracts/src/badGeom.ts': `import { analyzeMapRegularity } from '@mmg-next/geometry';\nexport const x = analyzeMapRegularity;\n`,
+    'packages/geometry/src/badTopo.ts': `import { analyzeCellComplex2D } from '@mmg-next/topology';\nexport const y = analyzeCellComplex2D;\n`,
+    'packages/geometry/src/ok.ts': `import { CONTRACT_VERSION } from '@mmg-next/contracts';\nimport { createEvidenceRecord } from '@mmg-next/evidence';\nimport { sinCertified } from '@mmg-next/numerics';\nexport const ok = [CONTRACT_VERSION, createEvidenceRecord, sinCertified];\n`,
+  });
+  try {
+    const report = checkImportBoundaries(dir);
+    assert.equal(report.ok, false);
+    assert.ok(report.violations.some((v) => v.layer === 'contracts' && v.specifier === '@mmg-next/geometry'));
+    assert.ok(report.violations.some((v) => v.layer === 'geometry' && v.specifier === '@mmg-next/topology'));
+    assert.ok(report.violations.some((v) => v.rule === 'DEPENDENCY_CYCLE'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+

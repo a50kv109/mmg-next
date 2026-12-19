@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { assertValidEvidenceInvariant } from '@mmg-next/evidence';
 import {
+  TRIG_CERTIFIED_RANGE_LIMIT,
   addInterval,
+  cosCertified,
   divInterval,
   makeInterval,
   makeVec3IntervalResult,
   pointInterval,
+  sinCertified,
   sqrtInterval,
 } from '../primitives/index.js';
 import {
@@ -102,4 +105,37 @@ test('vec3IntervalToComputeResult aggregates worst status and certification acro
   assert.equal(partialRes.status, 'UNKNOWN');
   assert.equal(partialRes.evidence.tier, 'NOT_EVALUATED');
   assertValidEvidenceInvariant(partialRes.evidence);
+});
+
+test('intervalResultToComputeResult integrates sinCertified/cosCertified with Evidence and RANGE_REDUCTION_EXCEEDED', () => {
+  const okTrig = intervalResultToComputeResult(
+    cosCertified(makeInterval(2.09, 2.10)),
+    'numerics.cosCertified'
+  );
+  assert.equal(okTrig.ok, true);
+  assert.equal(okTrig.status, 'OK');
+  assert.equal(okTrig.evidence.tier, 'CERTIFIED');
+  assert.equal(okTrig.evidence.certificationProof?.proofKind, 'IEEE754_INTERVAL_THEOREM');
+  assert.equal(okTrig.evidence.limitations.includes('RANGE_REDUCTION_EXCEEDED'), false);
+  assertValidEvidenceInvariant(okTrig.evidence);
+
+  const exceededTrig = intervalResultToComputeResult(
+    sinCertified(pointInterval(TRIG_CERTIFIED_RANGE_LIMIT + 1)),
+    'numerics.sinCertified.large'
+  );
+  assert.equal(exceededTrig.ok, true);
+  assert.deepEqual(exceededTrig.value, { lo: -1, hi: 1 });
+  assert.equal(exceededTrig.evidence.tier, 'CERTIFIED');
+  assert.ok(exceededTrig.warnings.includes('RANGE_REDUCTION_EXCEEDED'));
+  assert.ok(exceededTrig.evidence.limitations.includes('RANGE_REDUCTION_EXCEEDED'));
+  assertValidEvidenceInvariant(exceededTrig.evidence);
+
+  const infTrig = intervalResultToComputeResult(
+    sinCertified(pointInterval(Number.POSITIVE_INFINITY)),
+    'numerics.sinCertified.inf'
+  );
+  assert.equal(infTrig.ok, false);
+  assert.equal(infTrig.status, 'UNKNOWN');
+  assert.equal(infTrig.evidence.tier, 'NOT_EVALUATED');
+  assertValidEvidenceInvariant(infTrig.evidence);
 });

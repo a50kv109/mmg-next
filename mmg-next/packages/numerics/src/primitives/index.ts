@@ -28,6 +28,29 @@ export {
 } from './intervalBasic.js';
 
 export {
+  TRIG_CERTIFIED_RANGE_LIMIT,
+  sinCertified,
+  cosCertified,
+} from './intervalTrig.js';
+
+export {
+  makeIntervalDual1,
+  constIntervalDual1,
+  varUIntervalDual1,
+  varVIntervalDual1,
+  negIntervalDual1,
+  addIntervalDual1,
+  subIntervalDual1,
+  mulIntervalDual1,
+  sqrIntervalDual1,
+  divIntervalDual1,
+  sqrtIntervalDual1,
+  sinIntervalDual1,
+  cosIntervalDual1,
+  makeVec3IntervalDual1Result,
+} from './intervalDual1.js';
+
+export {
   finalizeDual2,
   constDual2,
   varU,

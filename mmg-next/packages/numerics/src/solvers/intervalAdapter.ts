@@ -78,6 +78,9 @@ function buildEvidenceForInterval(
   if (flags.includes('OVERFLOW_BOUND')) {
     limitations.push('NON_COMPACT_OVERFLOW_BOUND');
   }
+  if (flags.includes('RANGE_REDUCTION_EXCEEDED')) {
+    limitations.push('RANGE_REDUCTION_EXCEEDED');
+  }
   if (status === 'EMPTY') {
     limitations.push('PROVEN_EMPTY_IMAGE');
   }
@@ -146,6 +149,9 @@ export function intervalResultToComputeResult(
   if (res.flags.includes('ZERO_IN_DIVISOR')) {
     warnings.push('ZERO_IN_DIVISOR');
   }
+  if (res.flags.includes('RANGE_REDUCTION_EXCEEDED')) {
+    warnings.push('RANGE_REDUCTION_EXCEEDED');
+  }
 
   const ok = res.status === 'VALID' && res.interval !== null && status !== 'UNKNOWN';
 
@@ -204,6 +210,9 @@ export function vec3IntervalToComputeResult(
 
   if (vecRes.flags.includes('OVERFLOW_BOUND')) {
     warnings.push('NON_COMPACT_OVERFLOW_BOUND');
+  }
+  if (vecRes.flags.includes('RANGE_REDUCTION_EXCEEDED')) {
+    warnings.push('RANGE_REDUCTION_EXCEEDED');
   }
 
   const value: Vec3IntervalValue | null =

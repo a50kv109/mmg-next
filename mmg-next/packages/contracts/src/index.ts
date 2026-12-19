@@ -48,6 +48,11 @@ export {
 } from './interval.js';
 
 export {
+  type IntervalDual1,
+  type Vec3IntervalDual1Result,
+} from './intervalDual1Types.js';
+
+export {
   type Dual2Status,
   type Dual2Flag,
   type Dual2Values,
