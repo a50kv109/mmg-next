@@ -5,7 +5,14 @@
     "declaration": false,
     "declarationMap": false,
     "sourceMap": false,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@mmg-next/contracts": ["./packages/contracts/src/index.ts"],
+      "@mmg-next/evidence": ["./packages/evidence/src/index.ts"],
+      "@mmg-next/numerics": ["./packages/numerics/src/index.ts"],
+      "@mmg-next/numerics/primitives": ["./packages/numerics/src/primitives/index.ts"],
+      "@mmg-next/numerics/solvers": ["./packages/numerics/src/solvers/index.ts"]
+    }
   },
   "include": [
     "packages/*/src/**/*.ts",

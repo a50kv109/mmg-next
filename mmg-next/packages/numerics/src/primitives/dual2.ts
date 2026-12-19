@@ -7,12 +7,18 @@ import type {
   Vec3Dual2Result,
 } from '@mmg-next/contracts';
 
-const DUAL2_STATUS_PRIORITY: Readonly<Record<Dual2Status, number>> = Object.freeze({
-  OK: 0,
-  OVERFLOW: 1,
-  SINGULAR_DERIVATIVE: 2,
-  OUT_OF_DOMAIN: 3,
-});
+function getDual2StatusPriority(status: Dual2Status): number {
+  switch (status) {
+    case 'OK':
+      return 0;
+    case 'OVERFLOW':
+      return 1;
+    case 'SINGULAR_DERIVATIVE':
+      return 2;
+    case 'OUT_OF_DOMAIN':
+      return 3;
+  }
+}
 
 function normZero(x: number): number {
   return Object.is(x, -0) ? 0 : x;
@@ -37,7 +43,7 @@ function makeErrorDual2(status: Exclude<Dual2Status, 'OK'>, flags: readonly Dual
 }
 
 function worstDual2Status(a: Dual2Status, b: Dual2Status): Dual2Status {
-  return DUAL2_STATUS_PRIORITY[a] >= DUAL2_STATUS_PRIORITY[b] ? a : b;
+  return getDual2StatusPriority(a) >= getDual2StatusPriority(b) ? a : b;
 }
 
 function propagateBinaryError(a: Dual2, b: Dual2): Dual2 | null {

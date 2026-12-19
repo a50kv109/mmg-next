@@ -15,18 +15,23 @@ import {
   upNonPositive,
 } from './ieee754.js';
 
-const CERT_RANK: Readonly<Record<IntervalCertification, number>> = Object.freeze({
-  UNKNOWN: 0,
-  UNCERTIFIED_FALLBACK: 1,
-  CERTIFIED: 2,
-});
+function getCertRank(cert: IntervalCertification): number {
+  switch (cert) {
+    case 'UNKNOWN':
+      return 0;
+    case 'UNCERTIFIED_FALLBACK':
+      return 1;
+    case 'CERTIFIED':
+      return 2;
+  }
+}
 
 function normZero(x: number): number {
   return Object.is(x, -0) ? 0 : x;
 }
 
 function minCert(a: IntervalCertification, b: IntervalCertification): IntervalCertification {
-  return CERT_RANK[a] <= CERT_RANK[b] ? a : b;
+  return getCertRank(a) <= getCertRank(b) ? a : b;
 }
 
 function mergeFlags(
@@ -659,14 +664,22 @@ export function mapIntervalToNumericalStatus(res: IntervalResult): NumericalStat
   }
 }
 
-const NUMERICAL_SEVERITY: Readonly<Record<NumericalStatus, number>> = Object.freeze({
-  OK: 0,
-  DEGRADED_CONDITIONING: 1,
-  SINGULAR_OR_DEGENERATE: 2,
-  OUT_OF_DOMAIN: 3,
-  BUDGET_EXHAUSTED: 4,
-  UNKNOWN: 5,
-});
+function getNumericalSeverity(status: NumericalStatus): number {
+  switch (status) {
+    case 'OK':
+      return 0;
+    case 'DEGRADED_CONDITIONING':
+      return 1;
+    case 'SINGULAR_OR_DEGENERATE':
+      return 2;
+    case 'OUT_OF_DOMAIN':
+      return 3;
+    case 'BUDGET_EXHAUSTED':
+      return 4;
+    case 'UNKNOWN':
+      return 5;
+  }
+}
 
 export function makeVec3IntervalResult(
   x: IntervalResult,
@@ -682,7 +695,7 @@ export function makeVec3IntervalResult(
   for (const p of parts) {
     cert = minCert(cert, p.certification);
     const st = mapIntervalToNumericalStatus(p);
-    if (NUMERICAL_SEVERITY[st] > NUMERICAL_SEVERITY[worstStatus]) {
+    if (getNumericalSeverity(st) > getNumericalSeverity(worstStatus)) {
       worstStatus = st;
     }
   }

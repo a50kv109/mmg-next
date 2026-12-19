@@ -64,10 +64,17 @@ jobs:
           node-version: 22
 
       - name: Install MMG Next workspace dependencies
-        run: npm install --prefix mmg-next
+        working-directory: mmg-next
+        run: npm install
+
+      - name: Build MMG Next packages in dependency order
+        working-directory: mmg-next
+        run: npm run build
 
       - name: Run MMG Next typecheck & boundary check
-        run: npm --prefix mmg-next run typecheck
+        working-directory: mmg-next
+        run: npm run typecheck
 
       - name: Run MMG Next unit test suite
-        run: npm --prefix mmg-next run test
+        working-directory: mmg-next
+        run: npm run test

@@ -1,0 +1,87 @@
+{
+  "contour": "Contour 1 — Analytical Witnesses against src/math/mobius.ts",
+  "timestamp": "2026-12-19T09:40:32.807Z",
+  "runtime": {
+    "node": "v22.24.0"
+  },
+  "inputs": {
+    "R": 2,
+    "nValues": [
+      2,
+      4,
+      6,
+      8,
+      10
+    ],
+    "wrValues": [
+      2,
+      2.01,
+      2.5,
+      3.5,
+      4,
+      4.5,
+      6
+    ],
+    "phiValues": [
+      0,
+      0.13,
+      0.37
+    ],
+    "scales": [
+      {
+        "label": "iso",
+        "vec": [
+          1,
+          1,
+          1
+        ]
+      },
+      {
+        "label": "aniso",
+        "vec": [
+          1.7,
+          0.6,
+          2.3
+        ]
+      }
+    ],
+    "zFracsFull": [
+      -1,
+      -0.5,
+      0,
+      0.5,
+      1
+    ],
+    "deltaFracs": [
+      -1,
+      -0.5,
+      -0.0001,
+      0.0001,
+      0.5,
+      1
+    ]
+  },
+  "results": {
+    "b1PointCount": 5580,
+    "b1MaxPosErr": 4.723343357811471e-15,
+    "b1NormalPairCount": 2790,
+    "b1MaxNormalDotErr": 4.440892098500626e-16,
+    "b1AnisoNormalPairCount": 1395,
+    "b1AnisoMaxNormalErr": 4.440892098500626e-16,
+    "b3PairCount": 3240,
+    "b3MaxPosErr": 3.0014381230932956e-15,
+    "b3MaxZErr": 2.32744789901656e-15,
+    "b3IsoCount": 1620,
+    "b3IsoMaxSinErr": 3.3306690738754696e-16,
+    "b3IsoMaxDotErr": 5.551115123125783e-16,
+    "b3AnisoCount": 1620,
+    "b3AnisoMaxNormalErr": 4.440892098500626e-16,
+    "orthoCount": 168,
+    "orthoMaxDotErr": 4.579669976578771e-16
+  },
+  "passCriteria": {
+    "posErrTol": 1e-13,
+    "normalErrTol": 1e-14,
+    "allPassed": true
+  }
+}
