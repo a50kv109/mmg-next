@@ -8,7 +8,8 @@ export type LayerId =
   | 'evidence'
   | 'numerics/primitives'
   | 'numerics/solvers'
-  | 'numerics/root';
+  | 'numerics/root'
+  | 'topology';
 
 export interface BoundaryViolation {
   readonly file: string;
@@ -33,6 +34,7 @@ const ALLOWED_EXTERNAL_BY_LAYER: Readonly<Record<LayerId, ReadonlySet<string>>> 
   'numerics/primitives': new Set(['@mmg-next/contracts']),
   'numerics/solvers': new Set(['@mmg-next/contracts', '@mmg-next/evidence']),
   'numerics/root': new Set(['@mmg-next/contracts', '@mmg-next/evidence']),
+  topology: new Set(['node:crypto', '@mmg-next/contracts', '@mmg-next/evidence']),
 };
 
 const ALLOWED_TEST_BUILTINS = new Set([
@@ -62,6 +64,7 @@ const LAYER_GRAPH_ALLOWED: Readonly<Record<LayerId, ReadonlySet<LayerId>>> = {
   'numerics/primitives': new Set(['contracts']),
   'numerics/solvers': new Set(['contracts', 'evidence', 'numerics/primitives']),
   'numerics/root': new Set(['contracts', 'evidence', 'numerics/primitives', 'numerics/solvers']),
+  topology: new Set(['contracts', 'evidence']),
 };
 
 function collectTsFiles(dir: string): string[] {
@@ -86,6 +89,7 @@ export function classifyLayer(repoRoot: string, filePath: string): LayerId | nul
   if (rel.startsWith('packages/numerics/src/primitives/')) return 'numerics/primitives';
   if (rel.startsWith('packages/numerics/src/solvers/')) return 'numerics/solvers';
   if (rel.startsWith('packages/numerics/src/')) return 'numerics/root';
+  if (rel.startsWith('packages/topology/src/')) return 'topology';
   return null;
 }
 
@@ -162,6 +166,7 @@ export function checkImportBoundaries(repoRoot: string): BoundaryCheckReport {
     'numerics/primitives',
     'numerics/solvers',
     'numerics/root',
+    'topology',
   ];
   for (const l of allLayers) {
     adjacency.set(l, new Set());
@@ -253,6 +258,7 @@ export function checkImportBoundaries(repoRoot: string): BoundaryCheckReport {
       else if (spec === '@mmg-next/numerics/primitives') targetLayer = 'numerics/primitives';
       else if (spec === '@mmg-next/numerics/solvers') targetLayer = 'numerics/solvers';
       else if (spec === '@mmg-next/numerics') targetLayer = 'numerics/root';
+      else if (spec === '@mmg-next/topology') targetLayer = 'topology';
 
       if (targetLayer) {
         adjacency.get(layer)?.add(targetLayer);

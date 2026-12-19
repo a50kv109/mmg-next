@@ -11,7 +11,8 @@
       "@mmg-next/evidence": ["./packages/evidence/src/index.ts"],
       "@mmg-next/numerics": ["./packages/numerics/src/index.ts"],
       "@mmg-next/numerics/primitives": ["./packages/numerics/src/primitives/index.ts"],
-      "@mmg-next/numerics/solvers": ["./packages/numerics/src/solvers/index.ts"]
+      "@mmg-next/numerics/solvers": ["./packages/numerics/src/solvers/index.ts"],
+      "@mmg-next/topology": ["./packages/topology/src/index.ts"]
     }
   },
   "include": [

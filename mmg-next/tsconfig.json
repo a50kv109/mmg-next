@@ -3,6 +3,7 @@
   "references": [
     { "path": "./packages/contracts" },
     { "path": "./packages/evidence" },
-    { "path": "./packages/numerics" }
+    { "path": "./packages/numerics" },
+    { "path": "./packages/topology" }
   ]
 }

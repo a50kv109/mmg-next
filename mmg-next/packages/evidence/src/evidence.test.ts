@@ -15,6 +15,7 @@ import {
   EvidenceInvariantError,
   isEvidenceRecordValid,
   requestPromotion,
+  requireScope,
   sanitizeEvidence,
   type TheoremRegistry,
 } from './index.js';
@@ -265,4 +266,142 @@ test('assertValidEvidenceInvariant throws EvidenceInvariantError on programming 
     (err: unknown) =>
       err instanceof EvidenceInvariantError && err.code === 'CORRUPTED_EVIDENCE_RECORD'
   );
+});
+
+test('Combinatorial and cellular homology witnesses are accepted for CERTIFIED and validated strictly', () => {
+  const base = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.topology.homology',
+    independenceLevel: 'INDEPENDENT_INTERNAL',
+    claimScope: 'FINITE_MESH_COMPLEX',
+    errorBound: 0,
+  });
+
+  const validHomologyProof: CertificationProof = {
+    proofKind: 'CELLULAR_HOMOLOGY_WITNESS',
+    unresolvedCount: 0,
+    exactArithmeticVerified: true,
+    chainConditionVerified: true,
+    certificateDigest: 'b2c3d4e5f60718293a4b5c6d7e8f90a1',
+  };
+
+  const okHomology = requestPromotion(base, 'CERTIFIED', {
+    certificationProof: validHomologyProof,
+    independenceLevel: 'INDEPENDENT_EXTERNAL',
+    errorBound: 0,
+  });
+  assert.equal(okHomology.allowed, true);
+  assert.equal(okHomology.record.tier, 'CERTIFIED');
+  assert.equal(okHomology.record.claimScope, 'FINITE_MESH_COMPLEX');
+  assert.equal(okHomology.record.certificationProof?.proofKind, 'CELLULAR_HOMOLOGY_WITNESS');
+  assert.equal(isEvidenceRecordValid(okHomology.record), true);
+
+  const validCombProof: CertificationProof = {
+    proofKind: 'COMBINATORIAL_WITNESS',
+    unresolvedCount: 0,
+    exactArithmeticVerified: true,
+    chainConditionVerified: true,
+    certificateDigest: 'c3d4e5f60718293a4b5c6d7e8f90a1b2',
+  };
+  const okComb = requestPromotion(base, 'CERTIFIED', {
+    certificationProof: validCombProof,
+  });
+  assert.equal(okComb.allowed, true);
+  assert.equal(okComb.record.tier, 'CERTIFIED');
+
+  // Missing exactArithmeticVerified or chainConditionVerified MUST be rejected
+  const badChain = requestPromotion(base, 'CERTIFIED', {
+    certificationProof: {
+      proofKind: 'CELLULAR_HOMOLOGY_WITNESS',
+      unresolvedCount: 0,
+      exactArithmeticVerified: true,
+      chainConditionVerified: false as unknown as true,
+      certificateDigest: 'b2c3d4e5f60718293a4b5c6d7e8f90a1',
+    },
+  });
+  assert.equal(badChain.allowed, false);
+  assert.equal(badChain.rejectionCode, 'CERTIFIED_REQUIRES_VALID_PROOF');
+
+  const badExact = requestPromotion(base, 'CERTIFIED', {
+    certificationProof: {
+      proofKind: 'COMBINATORIAL_WITNESS',
+      unresolvedCount: 0,
+      exactArithmeticVerified: false as unknown as true,
+      chainConditionVerified: true,
+      certificateDigest: 'c3d4e5f60718293a4b5c6d7e8f90a1b2',
+    },
+  });
+  assert.equal(badExact.allowed, false);
+  assert.equal(badExact.rejectionCode, 'CERTIFIED_REQUIRES_VALID_PROOF');
+});
+
+test('EvidenceClaimScope narrows under combineEvidence, blocks silent widening, and enforces requireScope', () => {
+  const meshRec = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.mesh12x12',
+    independenceLevel: 'INDEPENDENT_INTERNAL',
+    claimScope: 'FINITE_MESH_COMPLEX',
+    errorBound: 0,
+  });
+  const compactRec = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.domain',
+    independenceLevel: 'INDEPENDENT_INTERNAL',
+    claimScope: 'COMPACT_DOMAIN',
+    errorBound: 1e-12,
+  });
+
+  // combineEvidence narrows claimScope to the strictest (minimum rank) scope
+  const combined = combineEvidence([compactRec, meshRec], 'm.joint.scope');
+  assert.equal(combined.claimScope, 'FINITE_MESH_COMPLEX');
+
+  // Non-PROVED promotion MUST NOT silently widen FINITE_MESH_COMPLEX -> GLOBAL_PARAMETER_FAMILY
+  const widenDenied = requestPromotion(meshRec, 'CERTIFIED', {
+    claimScope: 'GLOBAL_PARAMETER_FAMILY',
+    certificationProof: {
+      proofKind: 'COMBINATORIAL_WITNESS',
+      unresolvedCount: 0,
+      exactArithmeticVerified: true,
+      chainConditionVerified: true,
+      certificateDigest: 'd4e5f60718293a4b5c6d7e8f90a1b2c3',
+    },
+  });
+  assert.equal(widenDenied.allowed, false);
+  assert.equal(widenDenied.rejectionCode, 'SCOPE_REQUIREMENT_UNMET');
+  assert.equal(widenDenied.record.claimScope, 'FINITE_MESH_COMPLEX');
+
+  // Registered PROVED theorem MAY establish GLOBAL_PARAMETER_FAMILY scope
+  const provedGlobal = requestPromotion(meshRec, 'PROVED', {
+    theoremRegistry: REGISTRY,
+    theoremId: 'THM_TORUS_EMBEDDING_CONDITION_V1',
+    predicateVerified: true,
+    claimScope: 'GLOBAL_PARAMETER_FAMILY',
+  });
+  assert.equal(provedGlobal.allowed, true);
+  assert.equal(provedGlobal.record.claimScope, 'GLOBAL_PARAMETER_FAMILY');
+
+  // requireScope gate tests
+  const meshCheck = requireScope(meshRec, 'FINITE_MESH_COMPLEX');
+  assert.equal(meshCheck.allowed, true);
+
+  const tooBroad = requireScope(meshRec, 'COMPACT_DOMAIN');
+  assert.equal(tooBroad.allowed, false);
+  assert.equal(tooBroad.rejectionCode, 'SCOPE_REQUIREMENT_UNMET');
+
+  const globalSatisfiesCompact = requireScope(provedGlobal.record, 'COMPACT_DOMAIN');
+  assert.equal(globalSatisfiesCompact.allowed, true);
+
+  const missingScopeRec = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.noScope',
+    independenceLevel: 'INDEPENDENT_INTERNAL',
+    errorBound: 1e-12,
+  });
+  const missingScopeRes = requireScope(missingScopeRec, 'POINT_VALUE');
+  assert.equal(missingScopeRes.allowed, false);
+  assert.equal(missingScopeRes.rejectionCode, 'SCOPE_REQUIREMENT_UNMET');
+
+  const corruptScopeRes = requireScope(null, 'POINT_VALUE');
+  assert.equal(corruptScopeRes.allowed, false);
+  assert.equal(corruptScopeRes.rejectionCode, 'CORRUPTED_EVIDENCE_RECORD');
 });

@@ -1,18 +1,27 @@
 import {
   CONTRACT_VERSION,
+  EVIDENCE_CLAIM_SCOPE_RANK,
   EVIDENCE_TIER_RANK,
   INDEPENDENCE_LEVEL_RANK,
   type CertificationProof,
+  type CombinatorialCertificationProofKind,
+  type EvidenceClaimScope,
   type EvidenceRecord,
   type EvidenceTier,
   type IndependenceLevel,
+  type IntervalCertificationProofKind,
   type RegisteredTheoremId,
 } from '@mmg-next/contracts';
 
-const VALID_PROOF_KINDS = new Set<CertificationProof['proofKind']>([
+const VALID_INTERVAL_PROOF_KINDS = new Set<IntervalCertificationProofKind>([
   'IEEE754_INTERVAL_THEOREM',
   'INTERVAL_BVH_EXCLUSION',
   'KRAWCZYK_EXISTENCE',
+]);
+
+const VALID_COMBINATORIAL_PROOF_KINDS = new Set<CombinatorialCertificationProofKind>([
+  'COMBINATORIAL_WITNESS',
+  'CELLULAR_HOMOLOGY_WITNESS',
 ]);
 
 function uniqueSorted(items: readonly string[]): readonly string[] {
@@ -23,13 +32,21 @@ export function isValidCertificationProof(
   proof: CertificationProof | null | undefined
 ): proof is CertificationProof {
   if (!proof || typeof proof !== 'object') return false;
-  if (!VALID_PROOF_KINDS.has(proof.proofKind)) return false;
   if (proof.unresolvedCount !== 0) return false;
-  if (proof.outwardRoundingVerified !== true) return false;
   if (typeof proof.certificateDigest !== 'string' || proof.certificateDigest.trim().length < 8) {
     return false;
   }
-  return true;
+  if (VALID_INTERVAL_PROOF_KINDS.has(proof.proofKind as IntervalCertificationProofKind)) {
+    return (proof as { outwardRoundingVerified?: unknown }).outwardRoundingVerified === true;
+  }
+  if (VALID_COMBINATORIAL_PROOF_KINDS.has(proof.proofKind as CombinatorialCertificationProofKind)) {
+    const comb = proof as {
+      exactArithmeticVerified?: unknown;
+      chainConditionVerified?: unknown;
+    };
+    return comb.exactArithmeticVerified === true && comb.chainConditionVerified === true;
+  }
+  return false;
 }
 
 export function isEvidenceRecordValid(
@@ -46,6 +63,12 @@ export function isEvidenceRecordValid(
     return false;
   }
   if (!Array.isArray(record.validityAssumptions) || !Array.isArray(record.limitations)) {
+    return false;
+  }
+  if (
+    record.claimScope !== undefined &&
+    (typeof record.claimScope !== 'string' || !(record.claimScope in EVIDENCE_CLAIM_SCOPE_RANK))
+  ) {
     return false;
   }
   if (
@@ -75,6 +98,7 @@ export function freezeEvidenceRecord(record: EvidenceRecord): EvidenceRecord {
     tier: EvidenceTier;
     methodId: string;
     independenceLevel: IndependenceLevel;
+    claimScope?: EvidenceClaimScope;
     validityAssumptions: readonly string[];
     limitations: readonly string[];
     theoremId?: RegisteredTheoremId;
@@ -89,6 +113,9 @@ export function freezeEvidenceRecord(record: EvidenceRecord): EvidenceRecord {
     limitations: uniqueSorted(record.limitations),
   };
 
+  if (record.claimScope !== undefined) {
+    base.claimScope = record.claimScope;
+  }
   if (record.tier === 'PROVED' && record.theoremId !== undefined) {
     base.theoremId = record.theoremId;
   }
@@ -133,6 +160,7 @@ export interface BaseEvidenceInput {
   readonly tier: 'NOT_EVALUATED' | 'EXPERIMENTAL' | 'HEURISTIC' | 'VERIFIED_NUM';
   readonly methodId: string;
   readonly independenceLevel: IndependenceLevel;
+  readonly claimScope?: EvidenceClaimScope;
   readonly validityAssumptions?: readonly string[];
   readonly errorBound?: number;
   readonly limitations?: readonly string[];
@@ -147,25 +175,29 @@ export function createEvidenceRecord(input: BaseEvidenceInput): EvidenceRecord {
   if (rank === undefined || rank > EVIDENCE_TIER_RANK.VERIFIED_NUM) {
     return sanitizeEvidence(null);
   }
-  const candidate: EvidenceRecord =
-    input.errorBound !== undefined
-      ? {
-          contractVersion: CONTRACT_VERSION,
-          tier: input.tier,
-          methodId: input.methodId,
-          independenceLevel: input.independenceLevel,
-          validityAssumptions: input.validityAssumptions ?? [],
-          errorBound: input.errorBound,
-          limitations: input.limitations ?? [],
-        }
-      : {
-          contractVersion: CONTRACT_VERSION,
-          tier: input.tier,
-          methodId: input.methodId,
-          independenceLevel: input.independenceLevel,
-          validityAssumptions: input.validityAssumptions ?? [],
-          limitations: input.limitations ?? [],
-        };
+  const candidate: {
+    contractVersion: typeof CONTRACT_VERSION;
+    tier: 'NOT_EVALUATED' | 'EXPERIMENTAL' | 'HEURISTIC' | 'VERIFIED_NUM';
+    methodId: string;
+    independenceLevel: IndependenceLevel;
+    claimScope?: EvidenceClaimScope;
+    validityAssumptions: readonly string[];
+    errorBound?: number;
+    limitations: readonly string[];
+  } = {
+    contractVersion: CONTRACT_VERSION,
+    tier: input.tier,
+    methodId: input.methodId,
+    independenceLevel: input.independenceLevel,
+    validityAssumptions: input.validityAssumptions ?? [],
+    limitations: input.limitations ?? [],
+  };
+  if (input.claimScope !== undefined) {
+    candidate.claimScope = input.claimScope;
+  }
+  if (input.errorBound !== undefined) {
+    candidate.errorBound = input.errorBound;
+  }
   return sanitizeEvidence(candidate);
 }
 
@@ -215,6 +247,8 @@ export function combineEvidence(
   const allAssumptions: string[] = [];
   const allLimitations: string[] = [];
   let maxErrorBound: number | undefined = undefined;
+  let minScope: EvidenceClaimScope | undefined = undefined;
+  let minScopeRank = Number.POSITIVE_INFINITY;
 
   for (const r of validRecords) {
     const tr = EVIDENCE_TIER_RANK[r.tier];
@@ -226,6 +260,13 @@ export function combineEvidence(
     if (ir < minIndepRank) {
       minIndepRank = ir;
       minIndep = r.independenceLevel;
+    }
+    if (r.claimScope !== undefined) {
+      const sr = EVIDENCE_CLAIM_SCOPE_RANK[r.claimScope];
+      if (sr < minScopeRank) {
+        minScopeRank = sr;
+        minScope = r.claimScope;
+      }
     }
     allAssumptions.push(...r.validityAssumptions);
     allLimitations.push(...r.limitations);
@@ -259,14 +300,25 @@ export function combineEvidence(
       }
     }
     const sortedKinds = [...kinds].sort();
-    const proofKind: CertificationProof['proofKind'] =
+    const chosenKind: CertificationProof['proofKind'] =
       sortedKinds[0] ?? 'IEEE754_INTERVAL_THEOREM';
-    combinedProof = Object.freeze({
-      proofKind,
-      unresolvedCount: 0 as const,
-      outwardRoundingVerified: true as const,
-      certificateDigest: [...digestParts].sort().join('+'),
-    });
+    const digest = [...digestParts].sort().join('+');
+    if (VALID_COMBINATORIAL_PROOF_KINDS.has(chosenKind as CombinatorialCertificationProofKind)) {
+      combinedProof = Object.freeze({
+        proofKind: chosenKind as CombinatorialCertificationProofKind,
+        unresolvedCount: 0 as const,
+        exactArithmeticVerified: true as const,
+        chainConditionVerified: true as const,
+        certificateDigest: digest,
+      });
+    } else {
+      combinedProof = Object.freeze({
+        proofKind: chosenKind as IntervalCertificationProofKind,
+        unresolvedCount: 0 as const,
+        outwardRoundingVerified: true as const,
+        certificateDigest: digest,
+      });
+    }
   }
 
   const out: {
@@ -274,6 +326,7 @@ export function combineEvidence(
     tier: EvidenceTier;
     methodId: string;
     independenceLevel: IndependenceLevel;
+    claimScope?: EvidenceClaimScope;
     validityAssumptions: readonly string[];
     limitations: readonly string[];
     theoremId?: RegisteredTheoremId;
@@ -288,6 +341,7 @@ export function combineEvidence(
     limitations: uniqueSorted(allLimitations),
   };
 
+  if (minScope !== undefined) out.claimScope = minScope;
   if (combinedTheoremId !== undefined) out.theoremId = combinedTheoremId;
   if (combinedProof !== undefined) out.certificationProof = combinedProof;
   if (maxErrorBound !== undefined) out.errorBound = maxErrorBound;
@@ -332,6 +386,7 @@ export function downgradeEvidence(
     tier: EvidenceTier;
     methodId: string;
     independenceLevel: IndependenceLevel;
+    claimScope?: EvidenceClaimScope;
     validityAssumptions: readonly string[];
     limitations: readonly string[];
     theoremId?: RegisteredTheoremId;
@@ -346,6 +401,9 @@ export function downgradeEvidence(
     limitations: uniqueSorted([...clean.limitations, reason]),
   };
 
+  if (clean.claimScope !== undefined) {
+    downgraded.claimScope = clean.claimScope;
+  }
   if (targetTier === 'PROVED' && clean.theoremId !== undefined) {
     downgraded.theoremId = clean.theoremId;
   }

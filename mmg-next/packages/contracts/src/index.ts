@@ -12,9 +12,16 @@ export {
 export {
   EVIDENCE_TIER_RANK,
   INDEPENDENCE_LEVEL_RANK,
+  EVIDENCE_CLAIM_SCOPE_RANK,
   type EvidenceTier,
   type IndependenceLevel,
+  type EvidenceClaimScope,
   type RegisteredTheoremId,
+  type IntervalCertificationProofKind,
+  type CombinatorialCertificationProofKind,
+  type CertificationProofKind,
+  type IntervalCertificationProof,
+  type CombinatorialCertificationProof,
   type CertificationProof,
   type EvidenceRecord,
   type EvidenceRejectionCode,
@@ -66,6 +73,16 @@ export {
 } from './topology.js';
 
 export {
+  createDomainModel,
+  validateDomainModel,
+  extractDomainTopologyInvariants,
+  type DomainCompactness,
+  type DomainTopologyInvariants,
+  type DomainModel,
+  type DomainModelInput,
+} from './domainModel.js';
+
+export {
   createValidatedParams,
   verifyValidatedParamsForModel,
   type ValidatedParams,
@@ -74,6 +91,42 @@ export {
   type CharacteristicScales,
   type SurfaceModel,
 } from './surfaceModel.js';
+
+export {
+  decomposeSurfaceModel,
+  composeSurfaceModelFromDomainAndMap,
+  type SingularityLocusKind,
+  type LocusDomainLocation,
+  type LocusRegularityNature,
+  type LocusParameterConstraint,
+  type DeclaredSingularityLocus,
+  type MapRegularityProfile,
+  type GeometryMap,
+  type SurfaceModelDecomposition,
+} from './geometryMap.js';
+
+export {
+  IMAGE_STATE_SCHEMA_VERSION,
+  createImageModel,
+  validateImageModel,
+  serializeImageStatePayload,
+  computeImageStateId,
+  computeImageStateIdSafe,
+  type ImageStateId,
+  type ImageStratumKind,
+  type PreimageMultiplicity,
+  type ImageStratum,
+  type VertexLinkKind,
+  type VertexLinkDescriptor,
+  type PreimageFiberKind,
+  type PreimageFiberDescriptor,
+  type ImageTopologySource,
+  type ImageTopologyInvariants,
+  type ImageRepresentationKind,
+  type ImageModel,
+  type ImageModelInput,
+  type ImageStatePayload,
+} from './imageModel.js';
 
 export {
   canonicalizeValue,

@@ -18,8 +18,9 @@
     "test:contracts": "tsx --test packages/contracts/src/*.test.ts",
     "test:evidence": "tsx --test packages/evidence/src/*.test.ts",
     "test:numerics": "tsx --test packages/numerics/src/primitives/*.test.ts packages/numerics/src/solvers/*.test.ts",
+    "test:topology": "tsx --test packages/topology/src/*.test.ts",
     "test:boundaries": "tsx --test scripts/checkImportBoundaries.test.ts",
-    "test": "npm run build && npm run check:boundaries && tsx --test packages/contracts/src/*.test.ts packages/evidence/src/*.test.ts packages/numerics/src/primitives/*.test.ts packages/numerics/src/solvers/*.test.ts scripts/checkImportBoundaries.test.ts"
+    "test": "npm run build && npm run check:boundaries && tsx --test packages/contracts/src/*.test.ts packages/evidence/src/*.test.ts packages/numerics/src/primitives/*.test.ts packages/numerics/src/solvers/*.test.ts packages/topology/src/*.test.ts scripts/checkImportBoundaries.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.14.0",

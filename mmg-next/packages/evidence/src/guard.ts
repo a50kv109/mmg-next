@@ -1,7 +1,9 @@
 import {
   CONTRACT_VERSION,
+  EVIDENCE_CLAIM_SCOPE_RANK,
   EVIDENCE_TIER_RANK,
   type CertificationProof,
+  type EvidenceClaimScope,
   type EvidenceRecord,
   type EvidenceRejectionCode,
   type EvidenceTier,
@@ -86,6 +88,7 @@ export interface PromotionContext {
   readonly certificationProof?: CertificationProof;
   readonly verificationSummary?: string;
   readonly independenceLevel?: IndependenceLevel;
+  readonly claimScope?: EvidenceClaimScope;
   readonly errorBound?: number;
 }
 
@@ -166,7 +169,18 @@ export function requestPromotion(
       );
     }
 
-    const promoted = freezeEvidenceRecord({
+    const resolvedScope = context.claimScope ?? record.claimScope;
+    const promotedCandidate: {
+      contractVersion: typeof CONTRACT_VERSION;
+      tier: 'PROVED';
+      methodId: string;
+      independenceLevel: 'ANALYTICAL_ORACLE';
+      claimScope?: EvidenceClaimScope;
+      theoremId: RegisteredTheoremId;
+      validityAssumptions: readonly string[];
+      errorBound: number;
+      limitations: readonly string[];
+    } = {
       contractVersion: CONTRACT_VERSION,
       tier: 'PROVED',
       methodId: record.methodId,
@@ -178,10 +192,30 @@ export function requestPromotion(
       ],
       errorBound: 0,
       limitations: record.limitations,
-    });
+    };
+    if (resolvedScope !== undefined) {
+      promotedCandidate.claimScope = resolvedScope;
+    }
+
+    const promoted = freezeEvidenceRecord(promotedCandidate);
 
     return Object.freeze({ allowed: true, record: promoted });
   }
+
+  // Non-PROVED promotions MUST NOT silently widen an existing claimScope.
+  if (
+    record.claimScope !== undefined &&
+    context.claimScope !== undefined &&
+    EVIDENCE_CLAIM_SCOPE_RANK[context.claimScope] > EVIDENCE_CLAIM_SCOPE_RANK[record.claimScope]
+  ) {
+    return rejectPromotion(
+      freezeEvidenceRecord(record),
+      'SCOPE_REQUIREMENT_UNMET',
+      `Cannot widen claimScope from "${record.claimScope}" to "${context.claimScope}" without a registered PROVED theorem`
+    );
+  }
+
+  const preservedScope = context.claimScope ?? record.claimScope;
 
   if (targetTier === 'CERTIFIED') {
     const proof = context.certificationProof;
@@ -207,7 +241,7 @@ export function requestPromotion(
       return rejectPromotion(
         freezeEvidenceRecord(record),
         'CERTIFIED_REQUIRES_VALID_PROOF',
-        'CertificationProof failed outwardRoundingVerified, proofKind, or certificateDigest checks'
+        'CertificationProof failed outwardRoundingVerified/combinatorial checks, proofKind, or certificateDigest'
       );
     }
 
@@ -216,6 +250,7 @@ export function requestPromotion(
       tier: 'CERTIFIED';
       methodId: string;
       independenceLevel: IndependenceLevel;
+      claimScope?: EvidenceClaimScope;
       certificationProof: CertificationProof;
       validityAssumptions: readonly string[];
       errorBound?: number;
@@ -233,6 +268,9 @@ export function requestPromotion(
       limitations: record.limitations,
     };
 
+    if (preservedScope !== undefined) {
+      promotedCandidate.claimScope = preservedScope;
+    }
     if (context.errorBound !== undefined && Number.isFinite(context.errorBound) && context.errorBound >= 0) {
       promotedCandidate.errorBound = context.errorBound;
     } else if (record.errorBound !== undefined) {
@@ -260,17 +298,31 @@ export function requestPromotion(
       );
     }
 
+    const verifiedCandidate: {
+      contractVersion: typeof CONTRACT_VERSION;
+      tier: 'VERIFIED_NUM';
+      methodId: string;
+      independenceLevel: IndependenceLevel;
+      claimScope?: EvidenceClaimScope;
+      validityAssumptions: readonly string[];
+      errorBound: number;
+      limitations: readonly string[];
+    } = {
+      contractVersion: CONTRACT_VERSION,
+      tier: 'VERIFIED_NUM',
+      methodId: record.methodId,
+      independenceLevel: context.independenceLevel ?? record.independenceLevel,
+      validityAssumptions: [...record.validityAssumptions, context.verificationSummary],
+      errorBound: context.errorBound,
+      limitations: record.limitations,
+    };
+    if (preservedScope !== undefined) {
+      verifiedCandidate.claimScope = preservedScope;
+    }
+
     return Object.freeze({
       allowed: true,
-      record: freezeEvidenceRecord({
-        contractVersion: CONTRACT_VERSION,
-        tier: 'VERIFIED_NUM',
-        methodId: record.methodId,
-        independenceLevel: context.independenceLevel ?? record.independenceLevel,
-        validityAssumptions: [...record.validityAssumptions, context.verificationSummary],
-        errorBound: context.errorBound,
-        limitations: record.limitations,
-      }),
+      record: freezeEvidenceRecord(verifiedCandidate),
     });
   }
 
@@ -286,16 +338,78 @@ export function requestPromotion(
     );
   }
 
+  const lowerCandidate: {
+    contractVersion: typeof CONTRACT_VERSION;
+    tier: EvidenceTier;
+    methodId: string;
+    independenceLevel: IndependenceLevel;
+    claimScope?: EvidenceClaimScope;
+    validityAssumptions: readonly string[];
+    limitations: readonly string[];
+  } = {
+    contractVersion: CONTRACT_VERSION,
+    tier: targetTier,
+    methodId: record.methodId,
+    independenceLevel: context.independenceLevel ?? record.independenceLevel,
+    validityAssumptions: [...record.validityAssumptions, context.verificationSummary],
+    limitations: record.limitations,
+  };
+  if (preservedScope !== undefined) {
+    lowerCandidate.claimScope = preservedScope;
+  }
+
   return Object.freeze({
     allowed: true,
-    record: freezeEvidenceRecord({
-      contractVersion: CONTRACT_VERSION,
-      tier: targetTier,
-      methodId: record.methodId,
-      independenceLevel: context.independenceLevel ?? record.independenceLevel,
-      validityAssumptions: [...record.validityAssumptions, context.verificationSummary],
-      limitations: record.limitations,
-    }),
+    record: freezeEvidenceRecord(lowerCandidate),
+  });
+}
+
+/**
+ * Total, non-throwing scope gate ensuring an EvidenceRecord meets at least `minimumScope`.
+ * Prevents a localized verification (e.g. FINITE_MESH_COMPLEX on 12x12) from satisfying
+ * a claim that requires COMPACT_DOMAIN or GLOBAL_PARAMETER_FAMILY scope.
+ */
+export function requireScope(
+  record: EvidenceRecord | null | undefined,
+  minimumScope: EvidenceClaimScope
+): PromotionResult {
+  if (!isEvidenceRecordValid(record)) {
+    return rejectPromotion(
+      sanitizeEvidence(record),
+      'CORRUPTED_EVIDENCE_RECORD',
+      'Input EvidenceRecord is missing or violates structural invariants'
+    );
+  }
+
+  const requiredRank = EVIDENCE_CLAIM_SCOPE_RANK[minimumScope];
+  if (requiredRank === undefined) {
+    return rejectPromotion(
+      freezeEvidenceRecord(record),
+      'SCOPE_REQUIREMENT_UNMET',
+      `Unknown required EvidenceClaimScope "${String(minimumScope)}"`
+    );
+  }
+
+  if (record.claimScope === undefined) {
+    return rejectPromotion(
+      freezeEvidenceRecord(record),
+      'SCOPE_REQUIREMENT_UNMET',
+      `EvidenceRecord has no explicit claimScope; minimum required scope is "${minimumScope}"`
+    );
+  }
+
+  const actualRank = EVIDENCE_CLAIM_SCOPE_RANK[record.claimScope];
+  if (actualRank < requiredRank) {
+    return rejectPromotion(
+      freezeEvidenceRecord(record),
+      'SCOPE_REQUIREMENT_UNMET',
+      `EvidenceRecord claimScope "${record.claimScope}" is narrower than required "${minimumScope}"`
+    );
+  }
+
+  return Object.freeze({
+    allowed: true,
+    record: freezeEvidenceRecord(record),
   });
 }
 

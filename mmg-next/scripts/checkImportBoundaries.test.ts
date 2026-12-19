@@ -92,3 +92,21 @@ test('ignores commented-out import strings (AST-based parsing)', () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('enforces @mmg-next/topology isolation from UI, numerics, and reverse contracts/evidence imports', () => {
+  const dir = createTempRepo({
+    'packages/contracts/src/badTopo.ts': `import { analyzeCellComplex2D } from '@mmg-next/topology';\nexport const x = analyzeCellComplex2D;\n`,
+    'packages/topology/src/badNum.ts': `import { intervalAdd } from '@mmg-next/numerics';\nexport const y = intervalAdd;\n`,
+    'packages/topology/src/ok.ts': `import { CONTRACT_VERSION } from '@mmg-next/contracts';\nimport { createEvidenceRecord } from '@mmg-next/evidence';\nexport const ok = [CONTRACT_VERSION, createEvidenceRecord];\n`,
+  });
+  try {
+    const report = checkImportBoundaries(dir);
+    assert.equal(report.ok, false);
+    assert.ok(report.violations.some((v) => v.layer === 'contracts' && v.specifier === '@mmg-next/topology'));
+    assert.ok(report.violations.some((v) => v.layer === 'topology' && v.specifier === '@mmg-next/numerics'));
+    assert.ok(report.violations.some((v) => v.rule === 'DEPENDENCY_CYCLE'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+

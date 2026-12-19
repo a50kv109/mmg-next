@@ -12,6 +12,7 @@ export {
 export {
   createFrozenTheoremRegistry,
   requestPromotion,
+  requireScope,
   EvidenceInvariantError,
   assertValidEvidenceInvariant,
   type TheoremRegistryEntry,
