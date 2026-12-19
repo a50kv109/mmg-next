@@ -1,4 +1,4 @@
-name: CI
+name: MMG Next CI
 
 on:
   push:
@@ -10,24 +10,24 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
 
-    strategy:
-      matrix:
-        node-version: [18.x, 20.x]
-
     steps:
     - uses: actions/checkout@v4
-    - name: Use Node.js ${{ matrix.node-version }}
+    - name: Use Node.js 22
       uses: actions/setup-node@v4
       with:
-        node-version: ${{ matrix.node-version }}
+        node-version: 22
         cache: 'npm'
         cache-dependency-path: mmg-next/package-lock.json
 
     - name: Install dependencies
-      run: npm install --prefix mmg-next
+      working-directory: mmg-next
+      run: npm ci
 
     - name: Type check
-      run: npm --prefix mmg-next run typecheck
+      working-directory: mmg-next
+      run: npm run typecheck
 
     - name: Run tests
-      run: npm --prefix mmg-next run test
+      working-directory: mmg-next
+      run: npm run test
+
