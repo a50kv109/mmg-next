@@ -68,15 +68,22 @@
 
 ---
 
-## 5. Реестр созданных отчётов и материалов E-02C
+## 5. Реестр созданных отчётов и материалов E-02C (V1 + V2 Consolidation)
 
-Все 7 обязательных отчётов, руководство воспроизведения, 4 независимых вычислительных скрипта и JSON-результаты консолидированы в `docs/research/05_E02C_VERIFICATION/`:
+Все базовые отчёты E-02C, углублённые аудиты V2, руководство воспроизведения, единый реестр доказательств, 6 исполняемых вычислительных скриптов + единый скрипт запуска и JSON-результаты консолидированы в `docs/research/05_E02C_VERIFICATION/`:
 
 1. [`docs/research/05_E02C_VERIFICATION/E02C_INTEGRITY_VERIFICATION.md`](E02C_INTEGRITY_VERIFICATION.md) — верификация пакетов, SHA-256, манифестов R2.1/Stage 3A, состояния Git и 5 неточностей [`E02C_SOURCE_INVENTORY.md`](E02C_SOURCE_INVENTORY.md).
 2. [`docs/research/05_E02C_VERIFICATION/E02C_TEST_VALIDATION.md`](E02C_TEST_VALIDATION.md) — аудит строгой типизации MMG Next, диспетчеров, границ импортов, CI/CD и протокол полного прогона тестов обоих контуров.
 3. [`docs/research/05_E02C_VERIFICATION/E02C_ANALYTICAL_VERIFICATION.md`](E02C_ANALYTICAL_VERIFICATION.md) — независимые передоказательства с нуля Лемм 1–2 и Теорем E02B-1..E02B-4, проверка `THEOREMS.md:117` и опровержений KB.
 4. [`docs/research/05_E02C_VERIFICATION/E02C_SELF_INTERSECTION_AUDIT.md`](E02C_SELF_INTERSECTION_AUDIT.md) — аудит фазовой диаграммы чётных $n = 2m$, детальный анализ порога $W/R = 2$ и перехода $2 \to 2^+$, аудит `classifyGeometryState`.
-5. [`docs/research/05_E02C_VERIFICATION/E02C_NUMERICAL_REPRODUCIBILITY.md`](E02C_NUMERICAL_REPRODUCIBILITY.md) — независимое восстановление и выполнение всех 4 численных контуров E-02B, анализ чувствительности LM и 75-значная проверка `Python/Decimal`.
-6. [`docs/research/05_E02C_VERIFICATION/E02C_OPEN_QUESTIONS.md`](E02C_OPEN_QUESTIONS.md) — исправление формулировки и полное аналитическое закрытие `E02B-C11` (изотропный и анизотропный случаи) + реестр оставшихся открытых вопросов.
+5. [`docs/research/05_E02C_VERIFICATION/E02C_NUMERICAL_REPRODUCIBILITY.md`](E02C_NUMERICAL_REPRODUCIBILITY.md) — независимое восстановление и выполнение всех 4 численных контуров E-02B (синхронизировано 1:1 с `results/contour1..4_results.json`).
+6. [`docs/research/05_E02C_VERIFICATION/E02C_OPEN_QUESTIONS.md`](E02C_OPEN_QUESTIONS.md) — исправление формулировки и полное аналитическое закрытие `E02B-C11` (изотропный и ортогональный анизотропный случаи) + реестр оставшихся открытых вопросов.
 7. [`docs/research/05_E02C_VERIFICATION/E02C_FINAL_REPORT.md`](E02C_FINAL_REPORT.md) — настоящий сводный итоговый отчёт и вердикт **`VERIFIED WITH LIMITATIONS`**.
-8. [`docs/research/05_E02C_VERIFICATION/E02C_REPRODUCTION_GUIDE.md`](E02C_REPRODUCTION_GUIDE.md) — пошаговое руководство воспроизведения всех 4 численных контуров (`scripts/` и `results/`) и тестовых контуров Classic / MMG Next.
+8. [`docs/research/05_E02C_VERIFICATION/E02C_REPRODUCTION_GUIDE.md`](E02C_REPRODUCTION_GUIDE.md) — краткое руководство воспроизведения.
+9. [`docs/research/05_E02C_VERIFICATION/E02C_CONTOUR2_DISCREPANCY_RESOLUTION.md`](E02C_CONTOUR2_DISCREPANCY_RESOLUTION.md) — полный разбор расхождения Контура 2 (`2 831` vs `2 798`, `618` аномалий, 10 бюджетов, 4 схемы демпфирования, порядок стартов).
+10. [`docs/research/05_E02C_VERIFICATION/E02C_CONTOUR3_LIMITATIONS_AND_CONVERGENCE.md`](E02C_CONTOUR3_LIMITATIONS_AND_CONVERGENCE.md) — многосеточная сходимость Контура 3 (`60×8 .. 480×64`, исчезновение 10 аномалий на `480×64`) и фазово-согласованный аудит контакта $W/R=2, \phi=0.37$.
+11. [`docs/research/05_E02C_VERIFICATION/E02C_C11_INDEPENDENT_PROOF_AUDIT.md`](E02C_C11_INDEPENDENT_PROOF_AUDIT.md) — полностью независимый повторный вывод `E02B-C11`, строгое доказательство ортогональной анизотропной проекции (сокращение 3-го сдвига) и 75-значная проверка.
+12. [`docs/research/05_E02C_VERIFICATION/E02C_COMPLETE_SELF_INTERSECTION_PROOF_AUDIT.md`](E02C_COMPLETE_SELF_INTERSECTION_PROOF_AUDIT.md) — независимый аудит полноты доказательства классификации самопересечений и отсутствия внеосевых решений по всем 3 координатам.
+13. [`docs/research/05_E02C_VERIFICATION/E02C_REPRODUCTION_MANUAL.md`](E02C_REPRODUCTION_MANUAL.md) — полное самодостаточное руководство воспроизведения (13-пунктовые паспорта, единый скрипт `scripts/run_all_e02c_contours.sh`).
+14. [`docs/research/05_E02C_VERIFICATION/E02C_EVIDENCE_REGISTER.md`](E02C_EVIDENCE_REGISTER.md) — единый реестр доказательств и верифицируемых утверждений (`EV-01..EV-15`).
+15. [`docs/research/05_E02C_VERIFICATION/E02C_CONSOLIDATION_REPORT.md`](E02C_CONSOLIDATION_REPORT.md) — сводный отчёт финальной консолидации V2, таблица согласованности «Отчёт vs JSON» и статус **`READY WITH LIMITATIONS`**.

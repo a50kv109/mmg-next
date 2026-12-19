@@ -1,5 +1,5 @@
 {
-  "contour": "Contour 4 \u2014 75-Digit Python Decimal Verification",
+  "contour": "Contour 4 \u2014 75-Digit Python Decimal Verification (with Orthogonal Anisotropic Audit)",
   "runtime": {
     "python": "3.11.2",
     "decimalPrecision": 75
@@ -85,7 +85,10 @@
       "X": "1E-12",
       "dfExactIso": "-4.80000000000000000000000063e-25",
       "relErrIso": "1.31e-25",
-      "relErrAniso": "1.31e-25"
+      "relErrAnisoOblique": "1.31e-25",
+      "relErrAnisoOrthogonal": "8.65e-25",
+      "relDiffOrthVsOblique": "7.34e-25",
+      "orthTangentialRes": "1.00e-86"
     },
     {
       "n": 2,
@@ -95,7 +98,10 @@
       "X": "1E-12",
       "dfExactIso": "4.80000000000000000000000063e-25",
       "relErrIso": "1.31e-25",
-      "relErrAniso": "1.31e-25"
+      "relErrAnisoOblique": "1.31e-25",
+      "relErrAnisoOrthogonal": "2.42e-25",
+      "relDiffOrthVsOblique": "1.10e-25",
+      "orthTangentialRes": "0.00e-84"
     },
     {
       "n": 4,
@@ -105,7 +111,10 @@
       "X": "1E-12",
       "dfExactIso": "-2.00000000000000000000000031e-25",
       "relErrIso": "1.55e-25",
-      "relErrAniso": "1.55e-25"
+      "relErrAnisoOblique": "1.55e-25",
+      "relErrAnisoOrthogonal": "2.85e-25",
+      "relDiffOrthVsOblique": "1.30e-25",
+      "orthTangentialRes": "1.00e-86"
     },
     {
       "n": 6,
@@ -115,7 +124,23 @@
       "X": "1E-12",
       "dfExactIso": "1.33333333333333333333333353e-25",
       "relErrIso": "1.50e-25",
-      "relErrAniso": "1.50e-25"
+      "relErrAnisoOblique": "1.50e-25",
+      "relErrAnisoOrthogonal": "1.26e-25",
+      "relDiffOrthVsOblique": "2.46e-26",
+      "orthTangentialRes": "0.00e-84"
+    },
+    {
+      "n": 2,
+      "m": 1,
+      "z0": "1.5",
+      "zeta": "1E-12",
+      "X": "1E-12",
+      "dfExactIso": "-4.80000000000089600000000017e-25",
+      "relErrIso": "1.87e-13",
+      "relErrAnisoOblique": "1.87e-13",
+      "relErrAnisoOrthogonal": "1.21e-12",
+      "relDiffOrthVsOblique": "1.02e-12",
+      "orthTangentialRes": "2.60e-85"
     },
     {
       "n": 2,
@@ -125,7 +150,10 @@
       "X": "1E-12",
       "dfExactIso": "-5.00000000000000000000000188e-37",
       "relErrIso": "3.75e-25",
-      "relErrAniso": "3.75e-25"
+      "relErrAnisoOblique": "3.75e-25",
+      "relErrAnisoOrthogonal": "5.00e-13",
+      "relDiffOrthVsOblique": "5.00e-13",
+      "orthTangentialRes": "1.00e-86"
     },
     {
       "n": 4,
@@ -135,7 +163,10 @@
       "X": "1E-12",
       "dfExactIso": "2.50000000000000000000000023e-37",
       "relErrIso": "9.38e-26",
-      "relErrAniso": "9.38e-26"
+      "relErrAnisoOblique": "9.38e-26",
+      "relErrAnisoOrthogonal": "2.50e-13",
+      "relDiffOrthVsOblique": "2.50e-13",
+      "orthTangentialRes": "0.00e-84"
     }
   ]
 }

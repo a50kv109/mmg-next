@@ -229,6 +229,42 @@ def solve_sheet_eps(
     return eps
 
 
+def solve_sheet_f(
+    sign_x: Decimal,
+    X: Decimal,
+    zeta: Decimal,
+    R: Decimal,
+    m: int,
+    theta0: Decimal,
+) -> Decimal:
+    eps = solve_sheet_eps(sign_x, X, zeta, R, m, theta0)
+    return X * tan_dec(eps)
+
+
+def solve_orthogonal_X(
+    sign_x: Decimal,
+    X_aniso: Decimal,
+    zeta: Decimal,
+    R: Decimal,
+    m: int,
+    theta0: Decimal,
+    rho: Decimal,
+    alpha: Decimal,
+) -> tuple[Decimal, Decimal]:
+    """Solve rho * X + alpha * f_i(X, zeta) = X_aniso to ~72 digits for true orthogonal projection."""
+    X = X_aniso / rho
+    f_val = D(0)
+    for _ in range(25):
+        f_val = solve_sheet_f(sign_x, X, zeta, R, m, theta0)
+        X_next = (X_aniso - alpha * f_val) / rho
+        if abs(X_next - X) < D("1e-71"):
+            X = X_next
+            f_val = solve_sheet_f(sign_x, X, zeta, R, m, theta0)
+            break
+        X = X_next
+    return X, f_val
+
+
 def run_part_b_e02b_c11_cases():
     R = D("2.0")
     phi = D("0.37")
@@ -240,6 +276,7 @@ def run_part_b_e02b_c11_cases():
         (2, D("-1.5"), D("0")),
         (4, D("1.0"), D("0")),
         (6, D("-1.0"), D("0")),
+        (2, D("1.5"), D("1e-12")),
         (2, D("0"), D("1e-12")),
         (4, D("0"), D("-1e-12")),
     ]
@@ -255,9 +292,9 @@ def run_part_b_e02b_c11_cases():
             theta0 = (PI / D(2) if ratio > 0 else -PI / D(2)) - atan_dec(D(1) / ratio)
 
         u1 = (theta0 / D(m) - phi) % TWO_PI
-        eps1 = solve_sheet_eps(D(1), X, zeta, R, m, theta0)
-        eps2 = solve_sheet_eps(D(-1), X, zeta, R, m, theta0)
-        df_exact = X * (tan_dec(eps1) - tan_dec(eps2))
+        f1_iso = solve_sheet_f(D(1), X, zeta, R, m, theta0)
+        f2_iso = solve_sheet_f(D(-1), X, zeta, R, m, theta0)
+        df_exact = f1_iso - f2_iso
 
         if z0 != 0:
             df_lead = -(D(2) * z0) / (D(m) * (R * R + z0 * z0)) * X * X
@@ -266,13 +303,35 @@ def run_part_b_e02b_c11_cases():
 
         rel_iso = abs(df_exact - df_lead) / abs(df_exact)
 
-        # Anisotropic exact vs formula (E11)/(E12)
+        # Anisotropic frame at u1:
+        # T_r = (sx*cos(u1), sy*sin(u1), 0) / rho
+        # N_aniso = (-sy*sin(u1), sx*cos(u1), 0) / rho
+        # Lambda * e_phi = alpha * T_r + beta * N_aniso
         cu1, su1 = cos_dec(u1), sin_dec(u1)
         rho = (sx * sx * cu1 * cu1 + sy * sy * su1 * su1).sqrt()
+        alpha = ((sy * sy - sx * sx) * su1 * cu1) / rho
+        beta = (sx * sy) / rho
+
         X_aniso = rho * X
         z_aniso = sz * z0
         zeta_aniso = sz * zeta
-        dh_exact_aniso = (sx * sy / rho) * df_exact
+
+        # 1) Oblique anisotropic projection (fixed isotropic X)
+        dh_exact_aniso_oblique = beta * df_exact
+
+        # 2) True orthogonal anisotropic projection (fixed tangent-plane coordinate X_aniso)
+        X1_orth, f1_orth = solve_orthogonal_X(
+            D(1), X_aniso, zeta, R, m, theta0, rho, alpha
+        )
+        X2_orth, f2_orth = solve_orthogonal_X(
+            D(-1), X_aniso, zeta, R, m, theta0, rho, alpha
+        )
+        dh_exact_aniso_orth = beta * (f1_orth - f2_orth)
+        orth_tangential_res = max(
+            abs(rho * X1_orth + alpha * f1_orth - X_aniso),
+            abs(rho * X2_orth + alpha * f2_orth - X_aniso),
+        )
+
         if z0 != 0:
             dh_lead_aniso = (
                 -(D(2) * sx * sy * sz * z_aniso)
@@ -286,7 +345,16 @@ def run_part_b_e02b_c11_cases():
                 * (X_aniso ** 2)
                 * zeta_aniso
             )
-        rel_aniso = abs(dh_exact_aniso - dh_lead_aniso) / abs(dh_exact_aniso)
+
+        rel_aniso_oblique = abs(dh_exact_aniso_oblique - dh_lead_aniso) / abs(
+            dh_exact_aniso_oblique
+        )
+        rel_aniso_orth = abs(dh_exact_aniso_orth - dh_lead_aniso) / abs(
+            dh_exact_aniso_orth
+        )
+        rel_orth_vs_oblique = abs(
+            dh_exact_aniso_orth - dh_exact_aniso_oblique
+        ) / abs(dh_exact_aniso_orth)
 
         results.append(
             {
@@ -297,7 +365,10 @@ def run_part_b_e02b_c11_cases():
                 "X": str(X),
                 "dfExactIso": f"{df_exact:.26e}",
                 "relErrIso": f"{rel_iso:.2e}",
-                "relErrAniso": f"{rel_aniso:.2e}",
+                "relErrAnisoOblique": f"{rel_aniso_oblique:.2e}",
+                "relErrAnisoOrthogonal": f"{rel_aniso_orth:.2e}",
+                "relDiffOrthVsOblique": f"{rel_orth_vs_oblique:.2e}",
+                "orthTangentialRes": f"{orth_tangential_res:.2e}",
             }
         )
     return results
@@ -308,7 +379,7 @@ def main():
     part_b = run_part_b_e02b_c11_cases()
 
     output = {
-        "contour": "Contour 4 — 75-Digit Python Decimal Verification",
+        "contour": "Contour 4 — 75-Digit Python Decimal Verification (with Orthogonal Anisotropic Audit)",
         "runtime": {
             "python": sys.version.split()[0],
             "decimalPrecision": getcontext().prec,
