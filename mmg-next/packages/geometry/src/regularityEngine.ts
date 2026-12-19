@@ -86,6 +86,7 @@ export interface DeclaredLocusVerificationEntry {
   readonly domainLocation: LocusDomainLocation;
   readonly expectedRegularity: LocusRegularityNature;
   readonly status: LocusVerificationStatus;
+  readonly imageSmoothnessStatus?: 'IMAGE_SMOOTHNESS_DECLARED' | 'IMAGE_SMOOTHNESS_VERIFIED' | 'IMAGE_SMOOTHNESS_UNVERIFIED';
   readonly proofMethod: LocusProofMethod;
   readonly witnessBracket?: IntervalBox2D;
   readonly minDetGLo: number;
@@ -1168,12 +1169,14 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     if (witness.confirmed) {
       const isChartPole = locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE';
       const status: LocusVerificationStatus = isChartPole ? 'CHART_RANK_DROP_CONFIRMED' : 'CONFIRMED_SINGULAR_CERTIFIED';
+      const imageSmoothnessStatus = isChartPole ? ('IMAGE_SMOOTHNESS_UNVERIFIED' as const) : undefined;
       const entryBase: {
         locusId: string;
         kind: SingularityLocusKind;
         domainLocation: LocusDomainLocation;
         expectedRegularity: LocusRegularityNature;
         status: LocusVerificationStatus;
+        imageSmoothnessStatus?: 'IMAGE_SMOOTHNESS_DECLARED' | 'IMAGE_SMOOTHNESS_VERIFIED' | 'IMAGE_SMOOTHNESS_UNVERIFIED';
         proofMethod: LocusProofMethod;
         witnessBracket?: IntervalBox2D;
         minDetGLo: number;
@@ -1186,6 +1189,7 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
         domainLocation: locus.domainLocation,
         expectedRegularity: locus.expectedRegularity,
         status,
+        ...(imageSmoothnessStatus ? { imageSmoothnessStatus } : {}),
         proofMethod: witness.proofMethod,
         minDetGLo: Number.isFinite(minDetGLo) ? Math.min(minDetGLo, 0) : 0,
         maxDetGHi,
@@ -1415,6 +1419,9 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     limitations.push('POTENTIALLY_SINGULAR_ZERO_CONTAINMENT_IS_NOT_EXISTENCE_PROOF');
   }
   limitations.push('REGULARITY_DOES_NOT_CERTIFY_GLOBAL_INJECTIVITY_OR_EMBEDDING');
+  if (hasConfirmedChartDegeneracy) {
+    limitations.push('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED');
+  }
 
   // Build EvidenceRecord via @mmg-next/evidence (never bypass requestPromotion!)
   let evidence: EvidenceRecord;
