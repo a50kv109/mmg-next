@@ -182,13 +182,13 @@ test('Control Model 1 (Sphere S^2): regular away from poles, poles confirmed as 
   assert.equal(rep.evidence.tier, 'CERTIFIED');
   assert.equal(rep.evidence.claimScope, 'COMPACT_DOMAIN');
 
-  // Both poles verified as CHART_SINGULARITY_SMOOTH_IMAGE (exact zero at v=0, IVT sign-change at v=pi)
+  // Both poles verified as chart rank drop (exact zero at v=0, IVT sign-change at v=pi) with unverified image smoothness
   const north = rep.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0');
   const south = rep.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi');
   assert.ok(north && south);
-  assert.equal(north.status, 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE');
+  assert.equal(north.status, 'CHART_RANK_DROP_CONFIRMED');
   assert.equal(north.proofMethod, 'EXACT_CERTIFIED_ZERO');
-  assert.equal(south.status, 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE');
+  assert.equal(south.status, 'CHART_RANK_DROP_CONFIRMED');
   assert.equal(south.proofMethod, 'CERTIFIED_IVT_TANGENT_SIGN_CHANGE');
 
   // Gap-free partition area conservation

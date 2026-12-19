@@ -138,7 +138,7 @@ export function buildImageModelFromRegularityAnalysis<P extends Record<string, u
   );
 
   const chartPoleCount = regularity.declaredLocusVerifications.filter(
-    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'
+    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE' || v.status === 'CHART_RANK_DROP_CONFIRMED'
   ).length;
 
   const strata: ImageStratum[] = [

@@ -63,6 +63,10 @@ export interface RegularityBlockResult {
 export type LocusVerificationStatus =
   | 'CONFIRMED_SINGULAR_CERTIFIED'
   | 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'
+  | 'CHART_RANK_DROP_CONFIRMED'
+  | 'IMAGE_SMOOTHNESS_DECLARED'
+  | 'IMAGE_SMOOTHNESS_VERIFIED'
+  | 'IMAGE_SMOOTHNESS_UNVERIFIED'
   | 'CONSISTENT_NONTRANSVERSE_UNPROVED'
   | 'REGULAR_IMMERSION_CONFIRMED'
   | 'REFUTED_REGULAR'
@@ -1162,10 +1166,8 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     }
 
     if (witness.confirmed) {
-      const status: LocusVerificationStatus =
-        locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE'
-          ? 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'
-          : 'CONFIRMED_SINGULAR_CERTIFIED';
+      const isChartPole = locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE';
+      const status: LocusVerificationStatus = isChartPole ? 'CHART_RANK_DROP_CONFIRMED' : 'CONFIRMED_SINGULAR_CERTIFIED';
       const entryBase: {
         locusId: string;
         kind: SingularityLocusKind;
@@ -1189,10 +1191,11 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
         maxDetGHi,
         intersectingBoxCount: intersecting.length,
         notes: Object.freeze(
-          locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE'
+          isChartPole
             ? [
                 witness.note,
-                'Parametrization Jacobian rank drop confirmed, but declared as CHART_SINGULARITY_SMOOTH_IMAGE (coordinate pole degeneracy does NOT imply a spatial image singularity)',
+                'CHART_RANK_DROP_CONFIRMED: Parametrization Jacobian rank drop confirmed via interval analysis.',
+                'IMAGE_SMOOTHNESS_UNVERIFIED: Spatial image smoothness at coordinate pole lacks independent atlas cross-verification.',
               ]
             : [witness.note]
         ),
@@ -1351,7 +1354,7 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     hasUndeclaredConfirmedSingularity ||
     declaredLocusVerifications.some((v) => v.status === 'CONFIRMED_SINGULAR_CERTIFIED');
   const hasConfirmedChartDegeneracy = declaredLocusVerifications.some(
-    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'
+    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE' || v.status === 'CHART_RANK_DROP_CONFIRMED'
   );
   const hasLocalizedDeclaredSingularity = declaredLocusVerifications.some(
     (v) => v.status === 'CONSISTENT_NONTRANSVERSE_UNPROVED'
