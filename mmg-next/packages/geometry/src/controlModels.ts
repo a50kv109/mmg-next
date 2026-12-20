@@ -117,7 +117,8 @@ export function bracketSpindleRootInSecondHalf(R: number, r: number): Interval {
 // ===========================================================================
 // 1. Sphere S^2(R): F(u, v) = (R sin(v) cos(u), R sin(v) sin(u), R cos(v))
 //    Domain: u in [0, 2*pi], v in [0, pi] (or [0, nextUp(pi)] to enclose exact pi)
-//    Poles v = 0, pi are smooth-image coordinate chart singularities!
+//    Poles v = 0, pi are declared coordinate chart rank-drop poles;
+//    spatial image smoothness on S^2 requires independent verification beyond chart rank.
 // ===========================================================================
 
 export interface SphereParams extends Record<string, unknown> {
@@ -297,7 +298,7 @@ export function createSphereGeometryMap(
           }),
           expectedRegularity: 'CHART_SINGULARITY_SMOOTH_IMAGE' as const,
           collapsesToImagePoint: Object.freeze({ x: 0, y: 0, z: R }),
-          description: 'North coordinate pole v = 0: spherical chart has rank(J)=1 while the spatial image S^2 is smooth',
+          description: 'North coordinate pole v = 0: spherical chart has rank(J)=1; spatial image smoothness on S^2 is declared (requires independent verification)',
           evidence: ev,
         }),
         Object.freeze({
@@ -312,7 +313,7 @@ export function createSphereGeometryMap(
           }),
           expectedRegularity: 'CHART_SINGULARITY_SMOOTH_IMAGE' as const,
           collapsesToImagePoint: Object.freeze({ x: 0, y: 0, z: -R }),
-          description: 'South coordinate pole v = pi: spherical chart has rank(J)=1 while the spatial image S^2 is smooth',
+          description: 'South coordinate pole v = pi: spherical chart has rank(J)=1; spatial image smoothness on S^2 is declared (requires independent verification)',
           evidence: ev,
         }),
         ...extras,

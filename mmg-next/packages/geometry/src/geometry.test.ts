@@ -16,6 +16,8 @@ import {
   mulDual2,
   sinDual2,
 } from '@mmg-next/numerics';
+import { readFileSync } from 'node:fs';
+import { createEvidenceRecord, requestPromotion } from '@mmg-next/evidence';
 import {
   analyzeMapRegularity,
   bracketSpindleRootInFirstHalf,
@@ -30,6 +32,7 @@ import {
   evaluateIntervalDifferentialMetrics,
   evaluatePointDifferentialMetrics,
   makeCustomFalseLocus,
+  normalizeLegacyLocusVerificationStatus,
   type RegularityAnalysisReport,
   type TorusFamilyParams,
 } from './index.js';
@@ -140,10 +143,10 @@ test('Differential metrics compute exact certified J, g=J^T J, det(g), singular 
 });
 
 // ---------------------------------------------------------------------------
-// 2. Control Model 1: Sphere S^2 — regular away from poles, smooth-image poles
+// 2. Control Model 1: Sphere S^2 — regular away from poles, unverified pole smoothness
 // ---------------------------------------------------------------------------
 
-test('Control Model 1 (Sphere S^2): regular away from poles, poles confirmed as smooth-image chart degeneracy (NOT image singularities)', () => {
+test('Control Model 1 (Sphere S^2): regular away from poles, poles confirmed as chart rank drop with IMAGE_SMOOTHNESS_UNVERIFIED', () => {
   const domain = createSphereDomainModel('sphere-s2::domain', true);
   const map = createSphereGeometryMap({ encloseExactPi: true });
   const params = map.validateParams({ R: 2 }).value!;
@@ -214,7 +217,17 @@ test('Control Model 1 (Sphere S^2): regular away from poles, poles confirmed as 
   assert.equal(
     imgRes.value.strata.some((s) => s.kind === 'SINGULAR_POINT_0D' || s.kind === 'COLLAPSE_POINT_0D'),
     false,
-    'Smooth coordinate poles on Sphere must NOT be classified as spatial image singularities'
+    'Declared coordinate chart rank-drop poles on Sphere must NOT be automatically emitted as spatial image singularities'
+  );
+  const regularSheet = imgRes.value.strata.find((s) => s.kind === 'REGULAR_2D_PATCH');
+  assert.ok(regularSheet);
+  assert.ok(
+    regularSheet.description.includes('unverified spatial image smoothness'),
+    'ImageModel regular-sheet description must state when spatial image smoothness is unverified'
+  );
+  assert.ok(
+    imgRes.value.imageTopology.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'),
+    'ImageModel topology evidence must record IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'
   );
 });
 
@@ -513,4 +526,171 @@ test('Budget exhaustion marks UNRESOLVED (never CERTIFIED) and Klein bottle dist
   assert.equal(kleinImg.value.regularityProfile, 'REGULAR_IMMERSION_WITH_SELF_INTERSECTION');
   assert.equal(kleinImg.value.imageTopology.source, 'UNASSESSED');
   assert.ok(kleinImg.value.strata.some((s) => s.kind === 'SELF_INTERSECTION_CURVE_1D'));
+});
+
+// ---------------------------------------------------------------------------
+// 7. M3.1.3-B: Legacy status isolation & orthogonal image smoothness semantics
+// ---------------------------------------------------------------------------
+
+test('M3.1.3-B: Legacy status adapter conservatively migrates without fabricating image smoothness verification', () => {
+  const migrated = normalizeLegacyLocusVerificationStatus('CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE');
+  assert.equal(migrated.migratedFromLegacy, true);
+  assert.equal(migrated.legacyStatus, 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE');
+  assert.equal(migrated.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(migrated.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_UNVERIFIED');
+  assert.ok(migrated.limitations.includes('LEGACY_STATUS_MIGRATED_WITHOUT_SMOOTHNESS_PROOF'));
+  assert.ok(migrated.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
+
+  const passthrough = normalizeLegacyLocusVerificationStatus('CHART_RANK_DROP_CONFIRMED');
+  assert.equal(passthrough.migratedFromLegacy, false);
+  assert.equal(passthrough.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(passthrough.imageSmoothnessStatus, undefined);
+  assert.equal(passthrough.limitations.length, 0);
+});
+
+test('M3.1.3-B: Active engine files contain zero references to legacy CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE', () => {
+  const activeFiles = [
+    new URL('./regularityEngine.ts', import.meta.url),
+    new URL('./imageIntegration.ts', import.meta.url),
+    new URL('./controlModels.ts', import.meta.url),
+  ];
+  for (const fileUrl of activeFiles) {
+    const src = readFileSync(fileUrl, 'utf8');
+    assert.equal(
+      src.includes('CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'),
+      false,
+      `Active file ${fileUrl.pathname} must not reference deprecated legacy status`
+    );
+  }
+});
+
+test('M3.1.3-B: Independent smoothness proofs are evaluated separately and never auto-promote weak evidence', () => {
+  const domain = createSphereDomainModel('sphere-s2::smooth-proof-test', true);
+  const map = createSphereGeometryMap({ encloseExactPi: true });
+  const params = map.validateParams({ R: 2 }).value!;
+
+  // Case 1: Weak / self-consistent proof for north pole -> IMAGE_SMOOTHNESS_DECLARED (NOT VERIFIED)
+  //         No proof for south pole -> IMAGE_SMOOTHNESS_UNVERIFIED
+  const weakNorthEv = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'atlas.chartCheck',
+    independenceLevel: 'SELF_CONSISTENCY',
+    claimScope: 'POINT_VALUE',
+    limitations: ['NOT_CERTIFIED_ATLAS_PROOF'],
+  });
+  const weakRes = analyzeMapRegularity(domain, map, params, {
+    minBoxWidth: 1e-3,
+    independentImageSmoothnessProofs: [
+      { locusId: 'sphere-north-pole-v0', methodId: 'atlas.chartCheck', evidence: weakNorthEv },
+    ],
+  });
+  assert.equal(weakRes.ok, true);
+  assert.ok(weakRes.value);
+  const weakNorth = weakRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  const weakSouth = weakRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi')!;
+  assert.equal(weakNorth.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(weakNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
+  assert.equal(weakSouth.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(weakSouth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_UNVERIFIED');
+  assert.ok(weakRes.value.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
+
+  // Case 2: Certified independent proofs with distinct methodId for both poles -> IMAGE_SMOOTHNESS_VERIFIED
+  const makeCertifiedAtlasEv = (label: string, digestChar: string) => {
+    const base = createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: `atlas.stereographicChart.${label}`,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'POINT_VALUE',
+    });
+    const promo = requestPromotion(base, 'CERTIFIED', {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: digestChar.repeat(64),
+      },
+      claimScope: 'POINT_VALUE',
+    });
+    assert.equal(promo.allowed, true);
+    return promo.record;
+  };
+
+  const provedRes = analyzeMapRegularity(domain, map, params, {
+    minBoxWidth: 1e-3,
+    independentImageSmoothnessProofs: [
+      {
+        locusId: 'sphere-north-pole-v0',
+        methodId: 'atlas.stereographicChart.north',
+        evidence: makeCertifiedAtlasEv('north', '1'),
+      },
+      {
+        locusId: 'sphere-south-pole-vpi',
+        methodId: 'atlas.stereographicChart.south',
+        evidence: makeCertifiedAtlasEv('south', '2'),
+      },
+    ],
+  });
+  assert.equal(provedRes.ok, true);
+  assert.ok(provedRes.value);
+  const provedNorth = provedRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  const provedSouth = provedRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi')!;
+  assert.equal(provedNorth.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(provedNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_VERIFIED');
+  assert.ok(provedNorth.imageSmoothnessEvidence);
+  assert.equal(provedSouth.status, 'CHART_RANK_DROP_CONFIRMED');
+  assert.equal(provedSouth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_VERIFIED');
+  assert.ok(provedSouth.imageSmoothnessEvidence);
+  assert.equal(
+    provedRes.value.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'),
+    false
+  );
+
+  // ImageModel reflects independent smoothness verification honestly
+  const imgRes = buildImageModelFromRegularityAnalysis({
+    id: 'sphere-s2::verified-smooth-image',
+    domain,
+    map,
+    params,
+    regularity: provedRes.value,
+  });
+  assert.equal(imgRes.ok, true);
+  assert.ok(imgRes.value);
+  const regularSheet = imgRes.value.strata.find((s) => s.kind === 'REGULAR_2D_PATCH')!;
+  assert.ok(regularSheet.description.includes('independently verified smooth spatial image'));
+  assert.equal(
+    imgRes.value.imageTopology.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'),
+    false
+  );
+
+  // Case 3: Non-independent methodId (same as regularity analyzer) MUST NOT yield IMAGE_SMOOTHNESS_VERIFIED
+  const sameMethodBase = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'geometry.analyzeMapRegularity',
+    independenceLevel: 'INDEPENDENT_EXTERNAL',
+    claimScope: 'POINT_VALUE',
+  });
+  const sameMethodPromo = requestPromotion(sameMethodBase, 'CERTIFIED', {
+    certificationProof: {
+      proofKind: 'IEEE754_INTERVAL_THEOREM',
+      unresolvedCount: 0,
+      outwardRoundingVerified: true,
+      certificateDigest: 'a'.repeat(64),
+    },
+    claimScope: 'POINT_VALUE',
+  });
+  assert.equal(sameMethodPromo.allowed, true);
+  const sameMethodRes = analyzeMapRegularity(domain, map, params, {
+    minBoxWidth: 1e-3,
+    independentImageSmoothnessProofs: [
+      {
+        locusId: 'sphere-north-pole-v0',
+        methodId: 'geometry.analyzeMapRegularity',
+        evidence: sameMethodPromo.record,
+      },
+    ],
+  });
+  assert.equal(sameMethodRes.ok, true);
+  const smNorth = sameMethodRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  assert.equal(smNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
+  assert.ok(sameMethodRes.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
 });

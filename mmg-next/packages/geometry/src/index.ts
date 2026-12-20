@@ -16,6 +16,8 @@ export {
   analyzeMapRegularity,
   type BlockRegularityClass,
   type RegularityBlockResult,
+  type ImageSmoothnessStatus,
+  type IndependentImageSmoothnessProof,
   type LocusVerificationStatus,
   type LocusProofMethod,
   type DeclaredLocusVerificationEntry,
@@ -27,6 +29,13 @@ export {
   type RegularityAnalysisOptions,
   type RegularityAnalysisReport,
 } from './regularityEngine.js';
+
+export {
+  normalizeLegacyLocusVerificationStatus,
+  type LegacyLocusVerificationStatus,
+  type AnyLocusVerificationStatus,
+  type LegacyStatusMigrationResult,
+} from './legacyCompat.js';
 
 export {
   buildImageModelFromRegularityAnalysis,

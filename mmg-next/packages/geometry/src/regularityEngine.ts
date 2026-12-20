@@ -60,9 +60,31 @@ export interface RegularityBlockResult {
   readonly unresolvedReason?: string;
 }
 
+/**
+ * Orthogonal verification status for spatial image smoothness at a locus where the
+ * parametrization/chart Jacobian drops rank. Never inferred from Jacobian rank drop alone.
+ */
+export type ImageSmoothnessStatus =
+  | 'IMAGE_SMOOTHNESS_DECLARED'
+  | 'IMAGE_SMOOTHNESS_VERIFIED'
+  | 'IMAGE_SMOOTHNESS_UNVERIFIED';
+
+/**
+ * Optional independently verified proof of spatial image smoothness at a declared
+ * coordinate chart rank-drop locus.
+ *
+ * `IMAGE_SMOOTHNESS_VERIFIED` is assigned ONLY when `evidence.tier` is `CERTIFIED`
+ * or `PROVED`, `evidence.independenceLevel` is not `SELF_CONSISTENCY`, and both
+ * `methodId` and `evidence.methodId` differ from the chart regularity analyzer.
+ */
+export interface IndependentImageSmoothnessProof {
+  readonly locusId: string;
+  readonly methodId: string;
+  readonly evidence: EvidenceRecord;
+}
+
 export type LocusVerificationStatus =
   | 'CONFIRMED_SINGULAR_CERTIFIED'
-  | 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE'
   | 'CHART_RANK_DROP_CONFIRMED'
   | 'IMAGE_SMOOTHNESS_DECLARED'
   | 'IMAGE_SMOOTHNESS_VERIFIED'
@@ -86,7 +108,8 @@ export interface DeclaredLocusVerificationEntry {
   readonly domainLocation: LocusDomainLocation;
   readonly expectedRegularity: LocusRegularityNature;
   readonly status: LocusVerificationStatus;
-  readonly imageSmoothnessStatus?: 'IMAGE_SMOOTHNESS_DECLARED' | 'IMAGE_SMOOTHNESS_VERIFIED' | 'IMAGE_SMOOTHNESS_UNVERIFIED';
+  readonly imageSmoothnessStatus?: ImageSmoothnessStatus;
+  readonly imageSmoothnessEvidence?: EvidenceRecord;
   readonly proofMethod: LocusProofMethod;
   readonly witnessBracket?: IntervalBox2D;
   readonly minDetGLo: number;
@@ -147,6 +170,12 @@ export interface RegularityAnalysisOptions extends DifferentialConditioningOptio
    * below COMPACT_DOMAIN so local regularity is never promoted to a global claim.
    */
   readonly subdomain?: IntervalBox2D;
+  /**
+   * Optional independently verified spatial image smoothness proofs keyed by locusId.
+   * Without a qualifying independent proof, chart rank-drop poles always receive
+   * `IMAGE_SMOOTHNESS_UNVERIFIED`.
+   */
+  readonly independentImageSmoothnessProofs?: readonly IndependentImageSmoothnessProof[];
 }
 
 export interface RegularityAnalysisReport {
@@ -640,6 +669,50 @@ function makeLeafBlock(
  * 3. Independently verifies every declared locus in map.getDeclaredSingularities(params) and reports discrepancies.
  * 4. Strictly scopes Evidence claims to the actually verified domain coverage (never escalates partial subdomains).
  */
+function resolveChartPoleImageSmoothness(
+  locusId: string,
+  regularityMethodId: string,
+  proofs: readonly IndependentImageSmoothnessProof[] | undefined
+): {
+  readonly status: ImageSmoothnessStatus;
+  readonly evidence?: EvidenceRecord;
+  readonly note: string;
+} {
+  const proof = proofs?.find((p) => p.locusId === locusId);
+  if (!proof) {
+    return {
+      status: 'IMAGE_SMOOTHNESS_UNVERIFIED',
+      note: 'IMAGE_SMOOTHNESS_UNVERIFIED: Spatial image smoothness at coordinate pole lacks independent atlas cross-verification.',
+    };
+  }
+
+  const hasCertifiedTier =
+    proof.evidence.tier === 'CERTIFIED' || proof.evidence.tier === 'PROVED';
+  const hasBackingProof =
+    proof.evidence.certificationProof !== undefined ||
+    proof.evidence.theoremId !== undefined;
+  const hasIndependentLevel =
+    proof.evidence.independenceLevel !== 'SELF_CONSISTENCY';
+  const hasDistinctMethod =
+    proof.methodId.trim().length > 0 &&
+    proof.methodId !== regularityMethodId &&
+    proof.evidence.methodId !== regularityMethodId;
+
+  if (hasCertifiedTier && hasBackingProof && hasIndependentLevel && hasDistinctMethod) {
+    return {
+      status: 'IMAGE_SMOOTHNESS_VERIFIED',
+      evidence: proof.evidence,
+      note: `IMAGE_SMOOTHNESS_VERIFIED: Spatial image smoothness independently certified via ${proof.methodId} (${proof.evidence.tier}, ${proof.evidence.independenceLevel}).`,
+    };
+  }
+
+  return {
+    status: 'IMAGE_SMOOTHNESS_DECLARED',
+    evidence: proof.evidence,
+    note: `IMAGE_SMOOTHNESS_DECLARED: Smoothness evidence provided (${proof.evidence.tier}, ${proof.evidence.independenceLevel}) does not meet independent certification criteria; spatial image smoothness remains unverified.`,
+  };
+}
+
 export function analyzeMapRegularity<P extends Record<string, unknown>>(
   domain: DomainModel | null | undefined,
   map: GeometryMap<P> | null | undefined,
@@ -1168,15 +1241,26 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
 
     if (witness.confirmed) {
       const isChartPole = locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE';
-      const status: LocusVerificationStatus = isChartPole ? 'CHART_RANK_DROP_CONFIRMED' : 'CONFIRMED_SINGULAR_CERTIFIED';
-      const imageSmoothnessStatus = isChartPole ? ('IMAGE_SMOOTHNESS_UNVERIFIED' as const) : undefined;
+      const status: LocusVerificationStatus = isChartPole
+        ? 'CHART_RANK_DROP_CONFIRMED'
+        : 'CONFIRMED_SINGULAR_CERTIFIED';
+
+      const smoothnessResolution = isChartPole
+        ? resolveChartPoleImageSmoothness(
+            locus.id,
+            methodId,
+            options?.independentImageSmoothnessProofs
+          )
+        : undefined;
+
       const entryBase: {
         locusId: string;
         kind: SingularityLocusKind;
         domainLocation: LocusDomainLocation;
         expectedRegularity: LocusRegularityNature;
         status: LocusVerificationStatus;
-        imageSmoothnessStatus?: 'IMAGE_SMOOTHNESS_DECLARED' | 'IMAGE_SMOOTHNESS_VERIFIED' | 'IMAGE_SMOOTHNESS_UNVERIFIED';
+        imageSmoothnessStatus?: ImageSmoothnessStatus;
+        imageSmoothnessEvidence?: EvidenceRecord;
         proofMethod: LocusProofMethod;
         witnessBracket?: IntervalBox2D;
         minDetGLo: number;
@@ -1189,17 +1273,24 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
         domainLocation: locus.domainLocation,
         expectedRegularity: locus.expectedRegularity,
         status,
-        ...(imageSmoothnessStatus ? { imageSmoothnessStatus } : {}),
+        ...(smoothnessResolution
+          ? {
+              imageSmoothnessStatus: smoothnessResolution.status,
+              ...(smoothnessResolution.evidence
+                ? { imageSmoothnessEvidence: smoothnessResolution.evidence }
+                : {}),
+            }
+          : {}),
         proofMethod: witness.proofMethod,
         minDetGLo: Number.isFinite(minDetGLo) ? Math.min(minDetGLo, 0) : 0,
         maxDetGHi,
         intersectingBoxCount: intersecting.length,
         notes: Object.freeze(
-          isChartPole
+          isChartPole && smoothnessResolution
             ? [
                 witness.note,
                 'CHART_RANK_DROP_CONFIRMED: Parametrization Jacobian rank drop confirmed via interval analysis.',
-                'IMAGE_SMOOTHNESS_UNVERIFIED: Spatial image smoothness at coordinate pole lacks independent atlas cross-verification.',
+                smoothnessResolution.note,
               ]
             : [witness.note]
         ),
@@ -1358,7 +1449,7 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     hasUndeclaredConfirmedSingularity ||
     declaredLocusVerifications.some((v) => v.status === 'CONFIRMED_SINGULAR_CERTIFIED');
   const hasConfirmedChartDegeneracy = declaredLocusVerifications.some(
-    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE' || v.status === 'CHART_RANK_DROP_CONFIRMED'
+    (v) => v.status === 'CHART_RANK_DROP_CONFIRMED'
   );
   const hasLocalizedDeclaredSingularity = declaredLocusVerifications.some(
     (v) => v.status === 'CONSISTENT_NONTRANSVERSE_UNPROVED'
@@ -1419,7 +1510,12 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
     limitations.push('POTENTIALLY_SINGULAR_ZERO_CONTAINMENT_IS_NOT_EXISTENCE_PROOF');
   }
   limitations.push('REGULARITY_DOES_NOT_CERTIFY_GLOBAL_INJECTIVITY_OR_EMBEDDING');
-  if (hasConfirmedChartDegeneracy) {
+  const hasUnverifiedChartPoleSmoothness = declaredLocusVerifications.some(
+    (v) =>
+      v.status === 'CHART_RANK_DROP_CONFIRMED' &&
+      v.imageSmoothnessStatus !== 'IMAGE_SMOOTHNESS_VERIFIED'
+  );
+  if (hasUnverifiedChartPoleSmoothness) {
     limitations.push('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED');
   }
 
@@ -1434,7 +1530,12 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
       verdict,
       counts: { certifiedRegular, declaredSingular, potentiallySingular, unresolved },
       minCertifiedDetG,
-      verifications: declaredLocusVerifications.map((v) => [v.locusId, v.status, v.proofMethod]),
+      verifications: declaredLocusVerifications.map((v) => [
+        v.locusId,
+        v.status,
+        v.imageSmoothnessStatus ?? null,
+        v.proofMethod,
+      ]),
     });
     const digest = createHash('sha256').update(digestPayload).digest('hex');
 

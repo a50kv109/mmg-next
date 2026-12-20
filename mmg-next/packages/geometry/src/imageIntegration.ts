@@ -82,8 +82,9 @@ function classifyProfileFromRegularity(
     return 'SINGULAR_DEGENERACY_PRESENT';
   }
   if (regularity.verdict === 'CHART_DEGENERACY_ONLY_REGULAR_INTERIOR') {
-    // Smooth coordinate pole degeneracy is a chart artifact, NOT a spatial image singularity.
-    // Because regularity alone does not prove injectivity, stay conservative unless self-intersection declared.
+    // Confirmed coordinate chart rank drop is distinct from a confirmed spatial image singularity,
+    // and does NOT by itself prove image smoothness or global injectivity. Stay conservative
+    // unless a self-intersection locus is declared.
     const hasSelfIntersection = declaredLoci.some(
       (l) => l.expectedRegularity === 'REGULAR_IMMERSION_MULTIPLE_PREIMAGE'
     );
@@ -104,8 +105,9 @@ function classifyProfileFromRegularity(
  * Projects a RegularityAnalysisReport into a P0 @mmg-next/contracts ImageModel while strictly
  * respecting the five conceptual distinctions of M3 §7:
  *
- * 1. Parametric map singularity (SINGULAR_JACOBIAN_ZERO) != smooth coordinate pole (CHART_SINGULARITY_SMOOTH_IMAGE).
- *    Smooth coordinate poles (e.g. Sphere v=0, pi) are NEVER emitted as spatial image singularities.
+ * 1. Confirmed Jacobian singularity (SINGULAR_JACOBIAN_ZERO) != declared coordinate chart rank-drop pole (CHART_SINGULARITY_SMOOTH_IMAGE).
+ *    Chart poles (e.g. Sphere v=0, pi) are never automatically emitted as spatial image singularities,
+ *    nor are they labelled smooth unless independently verified (`IMAGE_SMOOTHNESS_VERIFIED`).
  * 2. Collapse of a parametric set (e.g. circle -> point) is represented with CONTINUUM_COLLAPSE preimage multiplicity.
  * 3. Regular immersion self-intersection (e.g. Klein bottle) keeps Jacobian regularity distinct from injectivity.
  * 4. Differential regularity alone NEVER sets imageTopology.source = 'INHERITED_PROVED_EMBEDDING'
@@ -137,9 +139,14 @@ export function buildImageModelFromRegularityAnalysis<P extends Record<string, u
     regularity.declaredLocusVerifications.map((v) => [v.locusId, v])
   );
 
-  const chartPoleCount = regularity.declaredLocusVerifications.filter(
-    (v) => v.status === 'CONFIRMED_CHART_DEGENERACY_SMOOTH_IMAGE' || v.status === 'CHART_RANK_DROP_CONFIRMED'
+  const chartPoleEntries = regularity.declaredLocusVerifications.filter(
+    (v) => v.status === 'CHART_RANK_DROP_CONFIRMED'
+  );
+  const chartPoleCount = chartPoleEntries.length;
+  const verifiedSmoothChartPoleCount = chartPoleEntries.filter(
+    (v) => v.imageSmoothnessStatus === 'IMAGE_SMOOTHNESS_VERIFIED'
   ).length;
+  const unverifiedSmoothChartPoleCount = chartPoleCount - verifiedSmoothChartPoleCount;
 
   const strata: ImageStratum[] = [
     {
@@ -149,7 +156,9 @@ export function buildImageModelFromRegularityAnalysis<P extends Record<string, u
       preimageMultiplicity: 'UNKNOWN',
       description:
         chartPoleCount > 0
-          ? `Regular 2D sheet on ${regularity.counts.certifiedRegular} certified interval block(s); ${chartPoleCount} coordinate chart pole(s) classified as smooth-image parametrization degeneracy (not spatial image singularities)`
+          ? unverifiedSmoothChartPoleCount === 0
+            ? `Regular 2D sheet on ${regularity.counts.certifiedRegular} certified interval block(s); ${chartPoleCount} coordinate chart pole(s) with confirmed Jacobian rank drop and independently verified smooth spatial image`
+            : `Regular 2D sheet on ${regularity.counts.certifiedRegular} certified interval block(s); ${chartPoleCount} coordinate chart pole(s) with confirmed Jacobian rank drop (${verifiedSmoothChartPoleCount} independently verified smooth, ${unverifiedSmoothChartPoleCount} with unverified spatial image smoothness — not certified smooth and not confirmed as image singularities)`
           : `Regular 2D sheet on ${regularity.counts.certifiedRegular}/${regularity.counts.total} certified interval block(s) (coverage=${regularity.coverage})`,
     },
   ];
@@ -165,7 +174,9 @@ export function buildImageModelFromRegularityAnalysis<P extends Record<string, u
       continue;
     }
 
-    // 2. Smooth coordinate poles (e.g. Sphere poles): explicitly NOT spatial image singularities!
+    // 2. Declared coordinate chart rank-drop poles (e.g. Sphere poles):
+    //    Not emitted as confirmed spatial image singularities; image smoothness status is
+    //    reported separately via regularity verification and ImageModel limitations.
     if (locus.expectedRegularity === 'CHART_SINGULARITY_SMOOTH_IMAGE') {
       continue;
     }
@@ -256,6 +267,7 @@ export function buildImageModelFromRegularityAnalysis<P extends Record<string, u
     limitations: [
       'DIFFERENTIAL_REGULARITY_DOES_NOT_COMPUTE_IMAGE_HOMOLOGY_OR_GLOBAL_MANIFOLDNESS',
       ...(chartPoleCount > 0 ? ['CHART_POLE_DEGENERACY_DISTINGUISHED_FROM_IMAGE_SINGULARITY'] : []),
+      ...(unverifiedSmoothChartPoleCount > 0 ? ['IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'] : []),
     ],
   });
 
