@@ -18,7 +18,53 @@ import {
   sanitizeEvidence,
 } from './lattice.js';
 
-const THEOREM_REGISTRY_BRAND = Symbol('mmg-next.FrozenTheoremRegistry');
+/**
+ * Module-private WeakSets/WeakMaps holding unforgeable runtime provenance.
+ * Nothing is exposed via own properties or symbols, so external callers cannot
+ * extract, copy, or forge a TheoremRegistry or a requestPromotion output.
+ */
+const AUTHENTIC_THEOREM_REGISTRIES = new WeakSet<TheoremRegistry>();
+
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
+export interface PromotedEvidenceProvenance {
+  readonly tier: 'PROVED' | 'CERTIFIED';
+  readonly theoremId?: RegisteredTheoremId;
+  readonly proofKind?: CertificationProof['proofKind'];
+  readonly certificateDigest?: string;
+  readonly claimBindingDigest?: string;
+}
+
+const PROMOTED_EVIDENCE_PROVENANCE = new WeakMap<EvidenceRecord, PromotedEvidenceProvenance>();
+
+/**
+ * Returns true iff `record` is a frozen EvidenceRecord instance genuinely produced
+ * by `requestPromotion` for a privileged tier (`PROVED` or `CERTIFIED`).
+ */
+export function isAuthenticPromotedEvidence(
+  record: EvidenceRecord | null | undefined
+): boolean {
+  return (
+    record !== null &&
+    record !== undefined &&
+    typeof record === 'object' &&
+    PROMOTED_EVIDENCE_PROVENANCE.has(record) &&
+    Object.isFrozen(record)
+  );
+}
+
+/**
+ * Returns the immutable provenance recorded by `requestPromotion` for `record`,
+ * or `undefined` if `record` was not produced by `requestPromotion` (e.g. a plain object).
+ */
+export function getPromotedEvidenceProvenance(
+  record: EvidenceRecord | null | undefined
+): PromotedEvidenceProvenance | undefined {
+  if (!isAuthenticPromotedEvidence(record)) {
+    return undefined;
+  }
+  return PROMOTED_EVIDENCE_PROVENANCE.get(record as EvidenceRecord);
+}
 
 export interface TheoremRegistryEntry {
   readonly id: string;
@@ -27,7 +73,6 @@ export interface TheoremRegistryEntry {
 }
 
 export interface TheoremRegistry {
-  readonly [THEOREM_REGISTRY_BRAND]: true;
   has(theoremId: string): boolean;
   get(theoremId: string): TheoremRegistryEntry | undefined;
   listIds(): readonly RegisteredTheoremId[];
@@ -35,28 +80,37 @@ export interface TheoremRegistry {
 
 /**
  * Creates a sealed, immutable build-time theorem whitelist.
- * External callers cannot add or mutate theorems at runtime.
+ * External callers cannot add or mutate theorems at runtime, nor extract a brand symbol.
  */
 export function createFrozenTheoremRegistry(
   entries: readonly TheoremRegistryEntry[]
 ): TheoremRegistry {
   const internalMap = new Map<string, TheoremRegistryEntry>();
-  for (const entry of entries) {
-    if (typeof entry.id === 'string' && entry.id.trim().length > 0) {
-      internalMap.set(
-        entry.id,
-        Object.freeze({
-          id: entry.id,
-          statement: entry.statement,
-          reference: entry.reference,
-        })
-      );
+  if (Array.isArray(entries)) {
+    for (const entry of entries) {
+      if (
+        entry !== null &&
+        entry !== undefined &&
+        typeof entry === 'object' &&
+        typeof entry.id === 'string' &&
+        entry.id.trim().length > 0 &&
+        typeof entry.statement === 'string' &&
+        typeof entry.reference === 'string'
+      ) {
+        internalMap.set(
+          entry.id,
+          Object.freeze({
+            id: entry.id,
+            statement: entry.statement,
+            reference: entry.reference,
+          })
+        );
+      }
     }
   }
   const frozenIds = Object.freeze([...internalMap.keys()].sort() as RegisteredTheoremId[]);
 
-  return Object.freeze({
-    [THEOREM_REGISTRY_BRAND]: true as const,
+  const registry: TheoremRegistry = Object.freeze({
     has(theoremId: string): boolean {
       return internalMap.has(theoremId);
     },
@@ -67,6 +121,9 @@ export function createFrozenTheoremRegistry(
       return frozenIds;
     },
   });
+
+  AUTHENTIC_THEOREM_REGISTRIES.add(registry);
+  return registry;
 }
 
 function isAuthenticTheoremRegistry(
@@ -76,7 +133,7 @@ function isAuthenticTheoremRegistry(
     registry !== null &&
     registry !== undefined &&
     typeof registry === 'object' &&
-    registry[THEOREM_REGISTRY_BRAND] === true &&
+    AUTHENTIC_THEOREM_REGISTRIES.has(registry) &&
     Object.isFrozen(registry)
   );
 }
@@ -90,6 +147,12 @@ export interface PromotionContext {
   readonly independenceLevel?: IndependenceLevel;
   readonly claimScope?: EvidenceClaimScope;
   readonly errorBound?: number;
+  /**
+   * Optional canonical lowercase SHA-256 hex digest binding this promoted record
+   * to a specific claim target (e.g. domainId, mapId, mapVersion, locusId, methodId).
+   * Stored in the unforgeable module-private WeakMap provenance table.
+   */
+  readonly claimBindingDigest?: string;
 }
 
 function rejectPromotion(
@@ -169,6 +232,18 @@ export function requestPromotion(
       );
     }
 
+    if (
+      context.claimBindingDigest !== undefined &&
+      (typeof context.claimBindingDigest !== 'string' ||
+        !SHA256_HEX_PATTERN.test(context.claimBindingDigest))
+    ) {
+      return rejectPromotion(
+        freezeEvidenceRecord(record),
+        'RUNTIME_ESCALATION_FORBIDDEN',
+        'claimBindingDigest must be a 64-character lowercase hexadecimal SHA-256 string when provided'
+      );
+    }
+
     const resolvedScope = context.claimScope ?? record.claimScope;
     const promotedCandidate: {
       contractVersion: typeof CONTRACT_VERSION;
@@ -198,6 +273,16 @@ export function requestPromotion(
     }
 
     const promoted = freezeEvidenceRecord(promotedCandidate);
+    PROMOTED_EVIDENCE_PROVENANCE.set(
+      promoted,
+      Object.freeze({
+        tier: 'PROVED' as const,
+        theoremId: promoted.theoremId!,
+        ...(context.claimBindingDigest !== undefined
+          ? { claimBindingDigest: context.claimBindingDigest }
+          : {}),
+      })
+    );
 
     return Object.freeze({ allowed: true, record: promoted });
   }
@@ -277,9 +362,34 @@ export function requestPromotion(
       promotedCandidate.errorBound = record.errorBound;
     }
 
+    if (
+      context.claimBindingDigest !== undefined &&
+      (typeof context.claimBindingDigest !== 'string' ||
+        !SHA256_HEX_PATTERN.test(context.claimBindingDigest))
+    ) {
+      return rejectPromotion(
+        freezeEvidenceRecord(record),
+        'CERTIFIED_REQUIRES_VALID_PROOF',
+        'claimBindingDigest must be a 64-character lowercase hexadecimal SHA-256 string when provided'
+      );
+    }
+
+    const promoted = freezeEvidenceRecord(promotedCandidate);
+    PROMOTED_EVIDENCE_PROVENANCE.set(
+      promoted,
+      Object.freeze({
+        tier: 'CERTIFIED' as const,
+        proofKind: proof.proofKind,
+        certificateDigest: proof.certificateDigest,
+        ...(context.claimBindingDigest !== undefined
+          ? { claimBindingDigest: context.claimBindingDigest }
+          : {}),
+      })
+    );
+
     return Object.freeze({
       allowed: true,
-      record: freezeEvidenceRecord(promotedCandidate),
+      record: promoted,
     });
   }
 

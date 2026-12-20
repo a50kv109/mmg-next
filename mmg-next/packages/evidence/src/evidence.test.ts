@@ -13,6 +13,8 @@ import {
   createFrozenTheoremRegistry,
   downgradeEvidence,
   EvidenceInvariantError,
+  getPromotedEvidenceProvenance,
+  isAuthenticPromotedEvidence,
   isEvidenceRecordValid,
   requestPromotion,
   requireScope,
@@ -405,3 +407,192 @@ test('EvidenceClaimScope narrows under combineEvidence, blocks silent widening, 
   assert.equal(corruptScopeRes.allowed, false);
   assert.equal(corruptScopeRes.rejectionCode, 'CORRUPTED_EVIDENCE_RECORD');
 });
+
+test('M3.1.3-B.3 (D-2, R-2): TheoremRegistry hides brand in WeakSet and resists symbol extraction, property cloning, and mutation', () => {
+  const inputEntries = [
+    {
+      id: 'THM_IMMUTABLE_V1',
+      statement: 'Original theorem statement.',
+      reference: 'Original reference',
+    },
+    {
+      id: 'THM_BAD_NESTED_OBJ',
+      statement: { nested: 'mutable' } as unknown as string,
+      reference: 'bad',
+    },
+    {
+      id: 'THM_BAD_NESTED_REF',
+      statement: 'ok',
+      reference: ['mutable'] as unknown as string,
+    },
+  ];
+  const reg = createFrozenTheoremRegistry(inputEntries);
+
+  // 1. Zero symbols exposed — brand cannot be extracted
+  assert.deepEqual(Object.getOwnPropertySymbols(reg), []);
+
+  // 2. Copying all own properties/descriptors into a new frozen object cannot forge a registry
+  const cloned = Object.freeze(
+    Object.defineProperties({}, Object.getOwnPropertyDescriptors(reg))
+  ) as unknown as TheoremRegistry;
+  const base = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.brandTest',
+    independenceLevel: 'INDEPENDENT_EXTERNAL',
+    claimScope: 'COMPACT_DOMAIN',
+  });
+  const clonedPromo = requestPromotion(base, 'PROVED', {
+    theoremRegistry: cloned,
+    theoremId: 'THM_IMMUTABLE_V1',
+    predicateVerified: true,
+    claimScope: 'COMPACT_DOMAIN',
+  });
+  assert.equal(clonedPromo.allowed, false);
+  assert.equal(clonedPromo.rejectionCode, 'PROVED_REQUIRES_REGISTERED_THEOREM');
+
+  // 3. Forged registry with arbitrary methods fails both requestPromotion and assertValidEvidenceInvariant
+  const fakeReg = Object.freeze({
+    has: () => true,
+    get: (id: string) => ({ id, statement: 'fake', reference: 'fake' }),
+    listIds: () => ['THM_FAKE' as RegisteredTheoremId],
+  }) as unknown as TheoremRegistry;
+  assert.equal(
+    requestPromotion(base, 'PROVED', {
+      theoremRegistry: fakeReg,
+      theoremId: 'THM_FAKE',
+      predicateVerified: true,
+    }).allowed,
+    false
+  );
+  const validProved = requestPromotion(base, 'PROVED', {
+    theoremRegistry: reg,
+    theoremId: 'THM_IMMUTABLE_V1',
+    predicateVerified: true,
+    claimScope: 'COMPACT_DOMAIN',
+  });
+  assert.equal(validProved.allowed, true);
+  assert.throws(
+    () => assertValidEvidenceInvariant(validProved.record, cloned),
+    (err: unknown) =>
+      err instanceof EvidenceInvariantError && err.code === 'PROVED_REQUIRES_REGISTERED_THEOREM'
+  );
+  assert.throws(
+    () => assertValidEvidenceInvariant(validProved.record, fakeReg),
+    (err: unknown) =>
+      err instanceof EvidenceInvariantError && err.code === 'PROVED_REQUIRES_REGISTERED_THEOREM'
+  );
+
+  // 4. Non-string nested statement/reference entries are rejected at registration time (R-2)
+  assert.equal(reg.has('THM_BAD_NESTED_OBJ'), false);
+  assert.equal(reg.has('THM_BAD_NESTED_REF'), false);
+
+  // 5. Mutating original input array/entries after registration does not affect registry
+  inputEntries[0]!.statement = 'MUTATED';
+  inputEntries[0]!.reference = 'MUTATED_REF';
+  inputEntries.push({ id: 'THM_INJECTED', statement: 'evil', reference: 'evil' });
+  const stored = reg.get('THM_IMMUTABLE_V1')!;
+  assert.equal(stored.statement, 'Original theorem statement.');
+  assert.equal(stored.reference, 'Original reference');
+  assert.equal(reg.has('THM_INJECTED'), false);
+
+  // 6. Registry, entry, and listIds() are frozen
+  assert.equal(Object.isFrozen(reg), true);
+  assert.equal(Object.isFrozen(stored), true);
+  assert.equal(Object.isFrozen(reg.listIds()), true);
+  assert.throws(() => {
+    (stored as { statement: string }).statement = 'tampered';
+  });
+  assert.throws(() => {
+    (reg.listIds() as unknown as string[]).push('TAMPERED');
+  });
+});
+
+test('M3.1.3-B.3 (R-1, R-3): Unforgeable requestPromotion provenance and strict string-array validation', () => {
+  const base = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'm.prov',
+    independenceLevel: 'INDEPENDENT_EXTERNAL',
+    claimScope: 'COMPACT_DOMAIN',
+  });
+  const bindingDigest = '1234567890abcdef'.repeat(4);
+
+  // Plain frozen objects with forged marker strings are NOT authentic promoted records (R-1)
+  const forgedProved = Object.freeze({
+    contractVersion: CONTRACT_VERSION,
+    tier: 'PROVED' as const,
+    methodId: 'm.prov',
+    independenceLevel: 'ANALYTICAL_ORACLE' as const,
+    claimScope: 'COMPACT_DOMAIN' as const,
+    theoremId: 'THM_IEEE754_OUTWARD_ROUNDING_V1' as RegisteredTheoremId,
+    errorBound: 0,
+    validityAssumptions: Object.freeze(['THEOREM_VERIFIED:THM_IEEE754_OUTWARD_ROUNDING_V1']),
+    limitations: Object.freeze([]),
+  });
+  assert.equal(isAuthenticPromotedEvidence(forgedProved), false);
+  assert.equal(getPromotedEvidenceProvenance(forgedProved), undefined);
+
+  const forgedCert = Object.freeze({
+    contractVersion: CONTRACT_VERSION,
+    tier: 'CERTIFIED' as const,
+    methodId: 'm.prov',
+    independenceLevel: 'INDEPENDENT_EXTERNAL' as const,
+    claimScope: 'COMPACT_DOMAIN' as const,
+    certificationProof: Object.freeze({
+      proofKind: 'IEEE754_INTERVAL_THEOREM' as const,
+      unresolvedCount: 0 as const,
+      outwardRoundingVerified: true as const,
+      certificateDigest: bindingDigest,
+    }),
+    validityAssumptions: Object.freeze(['CERTIFIED_PROOF:IEEE754_INTERVAL_THEOREM']),
+    limitations: Object.freeze([]),
+  });
+  assert.equal(isAuthenticPromotedEvidence(forgedCert), false);
+  assert.equal(getPromotedEvidenceProvenance(forgedCert), undefined);
+
+  // Authentic PROVED with valid claimBindingDigest records unforgeable metadata
+  const provedPromo = requestPromotion(base, 'PROVED', {
+    theoremRegistry: REGISTRY,
+    theoremId: 'THM_IEEE754_OUTWARD_ROUNDING_V1',
+    predicateVerified: true,
+    claimScope: 'COMPACT_DOMAIN',
+    claimBindingDigest: bindingDigest,
+  });
+  assert.equal(provedPromo.allowed, true);
+  assert.equal(isAuthenticPromotedEvidence(provedPromo.record), true);
+  const provedProv = getPromotedEvidenceProvenance(provedPromo.record)!;
+  assert.equal(provedProv.tier, 'PROVED');
+  assert.equal(provedProv.theoremId, 'THM_IEEE754_OUTWARD_ROUNDING_V1');
+  assert.equal(provedProv.claimBindingDigest, bindingDigest);
+
+  // Shallow clone loses WeakMap provenance!
+  const clonedRecord = Object.freeze({ ...provedPromo.record });
+  assert.equal(isAuthenticPromotedEvidence(clonedRecord), false);
+  assert.equal(getPromotedEvidenceProvenance(clonedRecord), undefined);
+
+  // Invalid claimBindingDigest format rejected cleanly
+  const badDigestPromo = requestPromotion(base, 'PROVED', {
+    theoremRegistry: REGISTRY,
+    theoremId: 'THM_IEEE754_OUTWARD_ROUNDING_V1',
+    predicateVerified: true,
+    claimScope: 'COMPACT_DOMAIN',
+    claimBindingDigest: 'NOT_A_SHA256',
+  });
+  assert.equal(badDigestPromo.allowed, false);
+
+  // R-3: non-string elements inside validityAssumptions or limitations fail isEvidenceRecordValid
+  assert.equal(
+    isEvidenceRecordValid({
+      ...base,
+      validityAssumptions: [123 as unknown as string],
+    }),
+    false
+  );
+  assert.equal(
+    isEvidenceRecordValid({
+      ...base,
+      limitations: [{} as unknown as string],
+    }),
+    false
+  );
+});
+

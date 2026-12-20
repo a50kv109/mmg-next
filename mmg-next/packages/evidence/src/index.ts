@@ -11,10 +11,13 @@ export {
 
 export {
   createFrozenTheoremRegistry,
+  getPromotedEvidenceProvenance,
+  isAuthenticPromotedEvidence,
   requestPromotion,
   requireScope,
   EvidenceInvariantError,
   assertValidEvidenceInvariant,
+  type PromotedEvidenceProvenance,
   type TheoremRegistryEntry,
   type TheoremRegistry,
   type PromotionContext,

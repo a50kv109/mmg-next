@@ -20,6 +20,7 @@ export {
   type ImageSmoothnessStatus,
   type ImageSmoothnessClaimBinding,
   type ImageSmoothnessCertificateVerifier,
+  type ImageSmoothnessTheoremBindingVerifier,
   type IndependentImageSmoothnessProof,
   type LocusVerificationStatus,
   type LocusProofMethod,

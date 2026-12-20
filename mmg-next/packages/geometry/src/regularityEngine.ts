@@ -19,6 +19,7 @@ import {
 import {
   assertValidEvidenceInvariant,
   createEvidenceRecord,
+  getPromotedEvidenceProvenance,
   isEvidenceRecordValid,
   isValidCertificationProof,
   requestPromotion,
@@ -122,6 +123,15 @@ export function computeImageSmoothnessClaimDigest(
  * to `IMAGE_SMOOTHNESS_VERIFIED`.
  */
 export type ImageSmoothnessCertificateVerifier = (
+  proof: IndependentImageSmoothnessProof,
+  expectedBinding: ImageSmoothnessClaimBinding
+) => boolean;
+
+/**
+ * Optional host-provided verifier confirming that an authentic `PROVED` theorem
+ * application is validly bound to `expectedBinding` (domain, map, mapVersion, locus, scope).
+ */
+export type ImageSmoothnessTheoremBindingVerifier = (
   proof: IndependentImageSmoothnessProof,
   expectedBinding: ImageSmoothnessClaimBinding
 ) => boolean;
@@ -260,6 +270,11 @@ export interface RegularityAnalysisOptions extends DifferentialConditioningOptio
    * against their canonical claim binding. Required for `CERTIFIED` smoothness verification.
    */
   readonly smoothnessCertificateVerifier?: ImageSmoothnessCertificateVerifier;
+  /**
+   * Optional trusted external verifier providing additional host confirmation that a
+   * `PROVED` image smoothness proof is validly bound to the target claim binding.
+   */
+  readonly smoothnessTheoremBindingVerifier?: ImageSmoothnessTheoremBindingVerifier;
 }
 
 export interface RegularityAnalysisReport {
@@ -765,27 +780,37 @@ function requiredScopeForChartPole(
   return domainCompactness === 'COMPACT' ? 'COMPACT_DOMAIN' : 'FINITE_MESH_COMPLEX';
 }
 
-function resolveChartPoleImageSmoothness(
+interface SingleSmoothnessProofOutcome {
+  readonly verified: boolean;
+  readonly methodKey: string;
+  readonly tierRank: number;
+  readonly artifactId: string;
+  readonly code?: string;
+  readonly evidence?: EvidenceRecord;
+  readonly note: string;
+}
+
+function evaluateSingleChartPoleSmoothnessProof(
+  proof: IndependentImageSmoothnessProof,
   locus: DeclaredSingularityLocus,
   domain: DomainModel,
   map: Pick<GeometryMap<Record<string, unknown>>, 'id' | 'version'>,
   regularityMethodId: string,
   options: RegularityAnalysisOptions | undefined
-): {
-  readonly status: ImageSmoothnessStatus;
-  readonly evidence?: EvidenceRecord;
-  readonly note: string;
-} {
-  const proof = options?.independentImageSmoothnessProofs?.find((p) => p.locusId === locus.id);
-  if (!proof) {
-    return {
-      status: 'IMAGE_SMOOTHNESS_UNVERIFIED',
-      note: 'IMAGE_SMOOTHNESS_UNVERIFIED: Spatial image smoothness at coordinate pole lacks independent atlas cross-verification.',
-    };
-  }
+): SingleSmoothnessProofOutcome {
+  const methodKey =
+    typeof proof.methodId === 'string' && proof.methodId.trim().length > 0
+      ? proof.methodId
+      : typeof proof.evidence?.methodId === 'string'
+        ? proof.evidence.methodId
+        : '<empty>';
 
-  const reject = (code: string, detail: string, includeEvidence: boolean) => ({
-    status: 'IMAGE_SMOOTHNESS_DECLARED' as const,
+  const reject = (code: string, detail: string, includeEvidence: boolean): SingleSmoothnessProofOutcome => ({
+    verified: false,
+    methodKey,
+    tierRank: 0,
+    artifactId: '',
+    code,
     ...(includeEvidence ? { evidence: proof.evidence } : {}),
     note: `IMAGE_SMOOTHNESS_DECLARED (${code}): ${detail}`,
   });
@@ -865,8 +890,20 @@ function resolveChartPoleImageSmoothness(
     methodId: proof.methodId,
     requiredScope,
   });
+  const expectedDigest = computeImageSmoothnessClaimDigest(expectedBinding);
 
-  // 5. Provenance authentication by evidence tier
+  // 5. Unforgeable requestPromotion provenance check (R-1)
+  // Plain frozen objects — even with forged marker strings — are NOT in the private WeakMap.
+  const provenance = getPromotedEvidenceProvenance(ev);
+  if (!provenance || provenance.tier !== ev.tier) {
+    return reject(
+      'SMOOTHNESS_PROVENANCE_UNAUTHENTICATED',
+      'EvidenceRecord was not authentically produced by @mmg-next/evidence requestPromotion.',
+      true
+    );
+  }
+
+  // 6. Tier-specific provenance & target claim-binding checks (D-3)
   if (ev.tier === 'PROVED') {
     if (!options?.smoothnessTheoremRegistry) {
       return reject(
@@ -881,6 +918,14 @@ function resolveChartPoleImageSmoothness(
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Theorem registry validation failed';
       return reject('SMOOTHNESS_THEOREM_UNVERIFIED', msg, true);
+    }
+
+    if (provenance.theoremId !== ev.theoremId) {
+      return reject(
+        'SMOOTHNESS_PROVENANCE_UNAUTHENTICATED',
+        'PROVED theoremId does not match authenticated requestPromotion provenance.',
+        true
+      );
     }
 
     if (ev.independenceLevel !== 'ANALYTICAL_ORACLE' || ev.errorBound !== 0) {
@@ -921,8 +966,41 @@ function resolveChartPoleImageSmoothness(
       }
     }
 
+    // Separate target-binding check (prevents re-wrapping valid PROVED records across targets)
+    if (
+      typeof provenance.claimBindingDigest !== 'string' ||
+      !SHA256_HEX_PATTERN.test(provenance.claimBindingDigest) ||
+      provenance.claimBindingDigest !== expectedDigest
+    ) {
+      return reject(
+        'SMOOTHNESS_PROVED_BINDING_MISMATCH',
+        'PROVED EvidenceRecord provenance lacks a matching canonical claimBindingDigest for this target (domainId, mapId, mapVersion, locusId, methodId, requiredScope).',
+        true
+      );
+    }
+
+    if (typeof options?.smoothnessTheoremBindingVerifier === 'function') {
+      let bindingAccepted = false;
+      try {
+        bindingAccepted =
+          options.smoothnessTheoremBindingVerifier(proof, expectedBinding) === true;
+      } catch {
+        bindingAccepted = false;
+      }
+      if (!bindingAccepted) {
+        return reject(
+          'SMOOTHNESS_PROVED_BINDING_VERIFIER_REJECTED',
+          'smoothnessTheoremBindingVerifier rejected the PROVED claim binding for this target.',
+          true
+        );
+      }
+    }
+
     return {
-      status: 'IMAGE_SMOOTHNESS_VERIFIED',
+      verified: true,
+      methodKey,
+      tierRank: 2,
+      artifactId: `${ev.theoremId}:${provenance.claimBindingDigest}`,
       evidence: ev,
       note: `IMAGE_SMOOTHNESS_VERIFIED: Independently proved via sealed TheoremRegistry (${ev.theoremId}, scope=${ev.claimScope}).`,
     };
@@ -938,6 +1016,17 @@ function resolveChartPoleImageSmoothness(
     }
 
     const cert = ev.certificationProof;
+    if (
+      provenance.proofKind !== cert.proofKind ||
+      provenance.certificateDigest !== cert.certificateDigest
+    ) {
+      return reject(
+        'SMOOTHNESS_PROVENANCE_UNAUTHENTICATED',
+        'CERTIFIED proof metadata does not match authenticated requestPromotion provenance.',
+        true
+      );
+    }
+
     if (!ev.validityAssumptions.includes(`CERTIFIED_PROOF:${cert.proofKind}`)) {
       return reject(
         'SMOOTHNESS_CERT_PROMOTION_MISSING',
@@ -946,11 +1035,21 @@ function resolveChartPoleImageSmoothness(
       );
     }
 
-    const expectedDigest = computeImageSmoothnessClaimDigest(expectedBinding);
     if (!SHA256_HEX_PATTERN.test(cert.certificateDigest) || cert.certificateDigest !== expectedDigest) {
       return reject(
         'SMOOTHNESS_CERT_DIGEST_MISMATCH',
         'certificateDigest does not match the canonical SHA-256 claim binding digest for this locus/map/domain.',
+        true
+      );
+    }
+
+    if (
+      provenance.claimBindingDigest !== undefined &&
+      provenance.claimBindingDigest !== expectedDigest
+    ) {
+      return reject(
+        'SMOOTHNESS_CERT_DIGEST_MISMATCH',
+        'Authenticated claimBindingDigest does not match the expected canonical claim binding for this target.',
         true
       );
     }
@@ -978,7 +1077,10 @@ function resolveChartPoleImageSmoothness(
     }
 
     return {
-      status: 'IMAGE_SMOOTHNESS_VERIFIED',
+      verified: true,
+      methodKey,
+      tierRank: 1,
+      artifactId: cert.certificateDigest,
       evidence: ev,
       note: `IMAGE_SMOOTHNESS_VERIFIED: Independently certified and verified via smoothnessCertificateVerifier (${proof.methodId}, scope=${ev.claimScope}).`,
     };
@@ -989,6 +1091,110 @@ function resolveChartPoleImageSmoothness(
     `Evidence tier "${ev.tier}" is insufficient for IMAGE_SMOOTHNESS_VERIFIED (requires authenticated PROVED or CERTIFIED).`,
     true
   );
+}
+
+/**
+ * Order-independent resolver evaluating ALL smoothness proofs matching `locus.id` (D-1):
+ * - Never stops at the first invalid or first valid proof.
+ * - Detects self-contradiction when the same `(locusId, methodId)` has both a verified
+ *   proof and a rejected proof, deterministically returning `IMAGE_SMOOTHNESS_DECLARED`
+ *   with `SMOOTHNESS_PROOF_CONFLICT`.
+ * - When multiple distinct proofs are valid (and non-conflicting), selects the canonical
+ *   winner deterministically: `PROVED` over `CERTIFIED`, then lexicographical `methodKey`,
+ *   then lexicographical `artifactId`.
+ * - Always records rejected duplicate diagnostics deterministically in `note`.
+ */
+function resolveChartPoleImageSmoothness(
+  locus: DeclaredSingularityLocus,
+  domain: DomainModel,
+  map: Pick<GeometryMap<Record<string, unknown>>, 'id' | 'version'>,
+  regularityMethodId: string,
+  options: RegularityAnalysisOptions | undefined
+): {
+  readonly status: ImageSmoothnessStatus;
+  readonly evidence?: EvidenceRecord;
+  readonly note: string;
+} {
+  const matchingProofs = (options?.independentImageSmoothnessProofs ?? []).filter(
+    (p) => p.locusId === locus.id
+  );
+  if (matchingProofs.length === 0) {
+    return {
+      status: 'IMAGE_SMOOTHNESS_UNVERIFIED',
+      note: 'IMAGE_SMOOTHNESS_UNVERIFIED: Spatial image smoothness at coordinate pole lacks independent atlas cross-verification.',
+    };
+  }
+
+  const outcomes = matchingProofs.map((proof) =>
+    evaluateSingleChartPoleSmoothnessProof(
+      proof,
+      locus,
+      domain,
+      map,
+      regularityMethodId,
+      options
+    )
+  );
+
+  const verified = outcomes.filter((o) => o.verified);
+  const rejected = outcomes.filter((o) => !o.verified);
+
+  const formatRejectedSummary = (items: readonly SingleSmoothnessProofOutcome[]): string =>
+    [...items]
+      .map((r) => `${r.methodKey}:${r.code ?? 'REJECTED'}`)
+      .sort()
+      .join(', ');
+
+  if (verified.length === 0) {
+    const sortedRejected = [...rejected].sort((a, b) =>
+      a.methodKey !== b.methodKey
+        ? a.methodKey.localeCompare(b.methodKey)
+        : (a.code ?? '').localeCompare(b.code ?? '')
+    );
+    const primary = sortedRejected[0]!;
+    const duplicateSuffix =
+      sortedRejected.length > 1
+        ? ` [All rejected (${sortedRejected.length}): ${formatRejectedSummary(sortedRejected)}]`
+        : '';
+    return {
+      status: 'IMAGE_SMOOTHNESS_DECLARED',
+      ...(primary.evidence ? { evidence: primary.evidence } : {}),
+      note: `${primary.note}${duplicateSuffix}`,
+    };
+  }
+
+  // Deterministic conflict check: same (locusId, methodId) both verified and rejected
+  const verifiedMethods = new Set(verified.map((v) => v.methodKey));
+  const conflictingRejected = rejected.filter((r) => verifiedMethods.has(r.methodKey));
+  if (conflictingRejected.length > 0) {
+    const conflictMethods = [...new Set(conflictingRejected.map((r) => r.methodKey))].sort();
+    return {
+      status: 'IMAGE_SMOOTHNESS_DECLARED',
+      note: `IMAGE_SMOOTHNESS_DECLARED (SMOOTHNESS_PROOF_CONFLICT): Conflicting verified and rejected proofs for methodId [${conflictMethods.join(', ')}] on locus "${locus.id}". [Rejected: ${formatRejectedSummary(rejected)}]`,
+    };
+  }
+
+  // Canonical order-independent selection among valid proofs
+  const sortedVerified = [...verified].sort((a, b) => {
+    if (b.tierRank !== a.tierRank) return b.tierRank - a.tierRank;
+    if (a.methodKey !== b.methodKey) return a.methodKey.localeCompare(b.methodKey);
+    return a.artifactId.localeCompare(b.artifactId);
+  });
+  const winner = sortedVerified[0]!;
+  const extraParts: string[] = [];
+  if (sortedVerified.length > 1) {
+    extraParts.push(`Additional valid proofs: ${sortedVerified.length - 1}`);
+  }
+  if (rejected.length > 0) {
+    extraParts.push(`Rejected duplicates (${rejected.length}): ${formatRejectedSummary(rejected)}`);
+  }
+  const suffix = extraParts.length > 0 ? ` [${extraParts.join('; ')}]` : '';
+
+  return {
+    status: 'IMAGE_SMOOTHNESS_VERIFIED',
+    ...(winner.evidence ? { evidence: winner.evidence } : {}),
+    note: `${winner.note}${suffix}`,
+  };
 }
 
 export function analyzeMapRegularity<P extends Record<string, unknown>>(

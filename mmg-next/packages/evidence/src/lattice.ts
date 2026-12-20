@@ -62,7 +62,12 @@ export function isEvidenceRecordValid(
   ) {
     return false;
   }
-  if (!Array.isArray(record.validityAssumptions) || !Array.isArray(record.limitations)) {
+  if (
+    !Array.isArray(record.validityAssumptions) ||
+    !record.validityAssumptions.every((item) => typeof item === 'string') ||
+    !Array.isArray(record.limitations) ||
+    !record.limitations.every((item) => typeof item === 'string')
+  ) {
     return false;
   }
   if (
