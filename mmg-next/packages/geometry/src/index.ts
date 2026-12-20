@@ -14,9 +14,12 @@ export {
 
 export {
   analyzeMapRegularity,
+  computeImageSmoothnessClaimDigest,
   type BlockRegularityClass,
   type RegularityBlockResult,
   type ImageSmoothnessStatus,
+  type ImageSmoothnessClaimBinding,
+  type ImageSmoothnessCertificateVerifier,
   type IndependentImageSmoothnessProof,
   type LocusVerificationStatus,
   type LocusProofMethod,

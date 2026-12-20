@@ -16,7 +16,15 @@ import {
   type SingularityLocusKind,
   type ValidatedParams,
 } from '@mmg-next/contracts';
-import { createEvidenceRecord, requestPromotion } from '@mmg-next/evidence';
+import {
+  assertValidEvidenceInvariant,
+  createEvidenceRecord,
+  isEvidenceRecordValid,
+  isValidCertificationProof,
+  requestPromotion,
+  requireScope,
+  type TheoremRegistry,
+} from '@mmg-next/evidence';
 import {
   makeInterval,
   nextDown,
@@ -70,14 +78,80 @@ export type ImageSmoothnessStatus =
   | 'IMAGE_SMOOTHNESS_UNVERIFIED';
 
 /**
+ * Canonical claim-binding metadata tying an image smoothness proof to a specific
+ * mathematical target and claim kind. Prevents cross-locus, cross-map, cross-domain,
+ * and cross-claim replay of certificates.
+ */
+export interface ImageSmoothnessClaimBinding {
+  readonly claim: 'IMAGE_SMOOTHNESS';
+  readonly domainId: string;
+  readonly mapId: string;
+  readonly mapVersion: string;
+  readonly locusId: string;
+  readonly methodId: string;
+  readonly requiredScope: EvidenceClaimScope;
+}
+
+/**
+ * Computes the canonical SHA-256 digest binding an image smoothness claim to its
+ * exact target (domainId, mapId, mapVersion, locusId, claim, methodId, requiredScope).
+ *
+ * NOTE: By itself this digest binds a certificate to its target; authenticity of a
+ * `CERTIFIED` proof still requires verification by a trusted `smoothnessCertificateVerifier`.
+ */
+export function computeImageSmoothnessClaimDigest(
+  binding: ImageSmoothnessClaimBinding
+): string {
+  const payload = JSON.stringify([
+    'mmg-next:image-smoothness-claim-v1',
+    binding.claim,
+    binding.domainId,
+    binding.mapId,
+    binding.mapVersion,
+    binding.locusId,
+    binding.methodId,
+    binding.requiredScope,
+  ]);
+  return createHash('sha256').update(payload).digest('hex');
+}
+
+/**
+ * Optional host-provided verifier that authenticates `CERTIFIED` image smoothness
+ * proofs against the exact expected claim binding. Without this verifier, a
+ * `CERTIFIED` record (even one produced by `requestPromotion`) cannot be promoted
+ * to `IMAGE_SMOOTHNESS_VERIFIED`.
+ */
+export type ImageSmoothnessCertificateVerifier = (
+  proof: IndependentImageSmoothnessProof,
+  expectedBinding: ImageSmoothnessClaimBinding
+) => boolean;
+
+/**
  * Optional independently verified proof of spatial image smoothness at a declared
  * coordinate chart rank-drop locus.
  *
- * `IMAGE_SMOOTHNESS_VERIFIED` is assigned ONLY when `evidence.tier` is `CERTIFIED`
- * or `PROVED`, `evidence.independenceLevel` is not `SELF_CONSISTENCY`, and both
- * `methodId` and `evidence.methodId` differ from the chart regularity analyzer.
+ * `IMAGE_SMOOTHNESS_VERIFIED` is NEVER inferred from mere field presence or from
+ * `requestPromotion` alone. All of the following are required:
+ * 1. `isEvidenceRecordValid(evidence)` passes.
+ * 2. `claim === 'IMAGE_SMOOTHNESS'` and `(domainId, mapId, mapVersion, locusId)` match exactly.
+ * 3. `methodId === evidence.methodId`, non-empty, distinct from `geometry.analyzeMapRegularity`,
+ *    and `evidence.independenceLevel !== 'SELF_CONSISTENCY'`.
+ * 4. `requireScope(evidence, requiredScope)` passes for the locus geometry and domain compactness.
+ * 5. Provenance authentication succeeds:
+ *    - for `PROVED`: `assertValidEvidenceInvariant(evidence, smoothnessTheoremRegistry)` passes
+ *      with a sealed `TheoremRegistry`, every `&`-separated theoremId is registered with a
+ *      non-empty statement, `validityAssumptions` contains `THEOREM_VERIFIED:<id>`,
+ *      `independenceLevel === 'ANALYTICAL_ORACLE'`, and `errorBound === 0`;
+ *    - for `CERTIFIED`: `isValidCertificationProof` passes, `certificateDigest` is a 64-char hex
+ *      SHA-256 matching `computeImageSmoothnessClaimDigest(expectedBinding)`,
+ *      `validityAssumptions` contains `CERTIFIED_PROOF:<proofKind>`, and an injected
+ *      `smoothnessCertificateVerifier(proof, expectedBinding)` explicitly returns `true`.
  */
 export interface IndependentImageSmoothnessProof {
+  readonly claim: 'IMAGE_SMOOTHNESS';
+  readonly domainId: string;
+  readonly mapId: string;
+  readonly mapVersion: string;
   readonly locusId: string;
   readonly methodId: string;
   readonly evidence: EvidenceRecord;
@@ -176,6 +250,16 @@ export interface RegularityAnalysisOptions extends DifferentialConditioningOptio
    * `IMAGE_SMOOTHNESS_UNVERIFIED`.
    */
   readonly independentImageSmoothnessProofs?: readonly IndependentImageSmoothnessProof[];
+  /**
+   * Sealed `@mmg-next/evidence` TheoremRegistry used to verify `PROVED` image smoothness
+   * records via `assertValidEvidenceInvariant`. Required for `PROVED` smoothness verification.
+   */
+  readonly smoothnessTheoremRegistry?: TheoremRegistry;
+  /**
+   * Optional trusted external verifier authenticating `CERTIFIED` image smoothness proofs
+   * against their canonical claim binding. Required for `CERTIFIED` smoothness verification.
+   */
+  readonly smoothnessCertificateVerifier?: ImageSmoothnessCertificateVerifier;
 }
 
 export interface RegularityAnalysisReport {
@@ -669,16 +753,30 @@ function makeLeafBlock(
  * 3. Independently verifies every declared locus in map.getDeclaredSingularities(params) and reports discrepancies.
  * 4. Strictly scopes Evidence claims to the actually verified domain coverage (never escalates partial subdomains).
  */
+const SHA256_HEX_PATTERN = /^[0-9a-f]{64}$/;
+
+function requiredScopeForChartPole(
+  locus: DeclaredSingularityLocus,
+  domainCompactness: DomainModel['compactness']
+): EvidenceClaimScope {
+  if (locus.parameterConstraint.kind === 'POINT') {
+    return 'POINT_VALUE';
+  }
+  return domainCompactness === 'COMPACT' ? 'COMPACT_DOMAIN' : 'FINITE_MESH_COMPLEX';
+}
+
 function resolveChartPoleImageSmoothness(
-  locusId: string,
+  locus: DeclaredSingularityLocus,
+  domain: DomainModel,
+  map: Pick<GeometryMap<Record<string, unknown>>, 'id' | 'version'>,
   regularityMethodId: string,
-  proofs: readonly IndependentImageSmoothnessProof[] | undefined
+  options: RegularityAnalysisOptions | undefined
 ): {
   readonly status: ImageSmoothnessStatus;
   readonly evidence?: EvidenceRecord;
   readonly note: string;
 } {
-  const proof = proofs?.find((p) => p.locusId === locusId);
+  const proof = options?.independentImageSmoothnessProofs?.find((p) => p.locusId === locus.id);
   if (!proof) {
     return {
       status: 'IMAGE_SMOOTHNESS_UNVERIFIED',
@@ -686,31 +784,211 @@ function resolveChartPoleImageSmoothness(
     };
   }
 
-  const hasCertifiedTier =
-    proof.evidence.tier === 'CERTIFIED' || proof.evidence.tier === 'PROVED';
-  const hasBackingProof =
-    proof.evidence.certificationProof !== undefined ||
-    proof.evidence.theoremId !== undefined;
-  const hasIndependentLevel =
-    proof.evidence.independenceLevel !== 'SELF_CONSISTENCY';
-  const hasDistinctMethod =
-    proof.methodId.trim().length > 0 &&
-    proof.methodId !== regularityMethodId &&
-    proof.evidence.methodId !== regularityMethodId;
+  const reject = (code: string, detail: string, includeEvidence: boolean) => ({
+    status: 'IMAGE_SMOOTHNESS_DECLARED' as const,
+    ...(includeEvidence ? { evidence: proof.evidence } : {}),
+    note: `IMAGE_SMOOTHNESS_DECLARED (${code}): ${detail}`,
+  });
 
-  if (hasCertifiedTier && hasBackingProof && hasIndependentLevel && hasDistinctMethod) {
+  // 1. Structural & contract validity of EvidenceRecord (via @mmg-next/evidence)
+  if (!isEvidenceRecordValid(proof.evidence)) {
+    return reject(
+      'SMOOTHNESS_EVIDENCE_INVALID',
+      'Provided EvidenceRecord failed @mmg-next/evidence isEvidenceRecordValid checks.',
+      false
+    );
+  }
+
+  const ev = proof.evidence;
+  const requiredScope = requiredScopeForChartPole(locus, domain.compactness);
+
+  // 2. Claim-kind and target binding (domain, map, mapVersion, locus)
+  if (
+    proof.claim !== 'IMAGE_SMOOTHNESS' ||
+    proof.domainId !== domain.id ||
+    proof.mapId !== map.id ||
+    proof.mapVersion !== map.version ||
+    proof.locusId !== locus.id
+  ) {
+    return reject(
+      'SMOOTHNESS_CLAIM_BINDING_MISMATCH',
+      'Proof claim metadata does not match target (IMAGE_SMOOTHNESS, domainId, mapId, mapVersion, locusId).',
+      true
+    );
+  }
+
+  // 3. Strict methodId consistency & independence from regularity analyzer
+  if (
+    typeof proof.methodId !== 'string' ||
+    proof.methodId.trim().length === 0 ||
+    proof.methodId !== ev.methodId
+  ) {
+    return reject(
+      'SMOOTHNESS_METHOD_ID_MISMATCH',
+      'proof.methodId must be non-empty and match evidence.methodId exactly.',
+      true
+    );
+  }
+
+  if (proof.methodId === regularityMethodId) {
+    return reject(
+      'SMOOTHNESS_METHOD_NOT_INDEPENDENT',
+      `Smoothness proof methodId "${proof.methodId}" must differ from regularity analyzer "${regularityMethodId}".`,
+      true
+    );
+  }
+
+  if (ev.independenceLevel === 'SELF_CONSISTENCY') {
+    return reject(
+      'SMOOTHNESS_SELF_CONSISTENT_ONLY',
+      'Smoothness proof independenceLevel must be stronger than SELF_CONSISTENCY.',
+      true
+    );
+  }
+
+  // 4. Claim scope gate (via @mmg-next/evidence requireScope)
+  const scopeCheck = requireScope(ev, requiredScope);
+  if (!scopeCheck.allowed) {
+    return reject(
+      'SMOOTHNESS_SCOPE_UNMET',
+      scopeCheck.reason ?? `Evidence claimScope does not meet required "${requiredScope}".`,
+      true
+    );
+  }
+
+  const expectedBinding: ImageSmoothnessClaimBinding = Object.freeze({
+    claim: 'IMAGE_SMOOTHNESS',
+    domainId: domain.id,
+    mapId: map.id,
+    mapVersion: map.version,
+    locusId: locus.id,
+    methodId: proof.methodId,
+    requiredScope,
+  });
+
+  // 5. Provenance authentication by evidence tier
+  if (ev.tier === 'PROVED') {
+    if (!options?.smoothnessTheoremRegistry) {
+      return reject(
+        'SMOOTHNESS_THEOREM_REGISTRY_MISSING',
+        'PROVED smoothness evidence requires a sealed TheoremRegistry in options.smoothnessTheoremRegistry.',
+        true
+      );
+    }
+
+    try {
+      assertValidEvidenceInvariant(ev, options.smoothnessTheoremRegistry);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Theorem registry validation failed';
+      return reject('SMOOTHNESS_THEOREM_UNVERIFIED', msg, true);
+    }
+
+    if (ev.independenceLevel !== 'ANALYTICAL_ORACLE' || ev.errorBound !== 0) {
+      return reject(
+        'SMOOTHNESS_PROVED_INVARIANT_MISMATCH',
+        'PROVED smoothness evidence must carry independenceLevel=ANALYTICAL_ORACLE and errorBound=0.',
+        true
+      );
+    }
+
+    const theoremParts = (ev.theoremId ?? '')
+      .split('&')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    if (theoremParts.length === 0) {
+      return reject(
+        'SMOOTHNESS_THEOREM_ID_EMPTY',
+        'PROVED smoothness evidence has an empty theoremId.',
+        true
+      );
+    }
+
+    for (const part of theoremParts) {
+      const entry = options.smoothnessTheoremRegistry.get(part);
+      if (!entry || entry.statement.trim().length === 0) {
+        return reject(
+          'SMOOTHNESS_THEOREM_ENTRY_INVALID',
+          `Registered theorem "${part}" is missing or has an empty statement.`,
+          true
+        );
+      }
+      if (!ev.validityAssumptions.includes(`THEOREM_VERIFIED:${part}`)) {
+        return reject(
+          'SMOOTHNESS_THEOREM_PROMOTION_MISSING',
+          `EvidenceRecord lacks THEOREM_VERIFIED:${part} marker produced by requestPromotion.`,
+          true
+        );
+      }
+    }
+
     return {
       status: 'IMAGE_SMOOTHNESS_VERIFIED',
-      evidence: proof.evidence,
-      note: `IMAGE_SMOOTHNESS_VERIFIED: Spatial image smoothness independently certified via ${proof.methodId} (${proof.evidence.tier}, ${proof.evidence.independenceLevel}).`,
+      evidence: ev,
+      note: `IMAGE_SMOOTHNESS_VERIFIED: Independently proved via sealed TheoremRegistry (${ev.theoremId}, scope=${ev.claimScope}).`,
     };
   }
 
-  return {
-    status: 'IMAGE_SMOOTHNESS_DECLARED',
-    evidence: proof.evidence,
-    note: `IMAGE_SMOOTHNESS_DECLARED: Smoothness evidence provided (${proof.evidence.tier}, ${proof.evidence.independenceLevel}) does not meet independent certification criteria; spatial image smoothness remains unverified.`,
-  };
+  if (ev.tier === 'CERTIFIED') {
+    if (!isValidCertificationProof(ev.certificationProof)) {
+      return reject(
+        'SMOOTHNESS_CERT_PROOF_INVALID',
+        'CERTIFIED smoothness evidence failed isValidCertificationProof.',
+        true
+      );
+    }
+
+    const cert = ev.certificationProof;
+    if (!ev.validityAssumptions.includes(`CERTIFIED_PROOF:${cert.proofKind}`)) {
+      return reject(
+        'SMOOTHNESS_CERT_PROMOTION_MISSING',
+        `EvidenceRecord lacks CERTIFIED_PROOF:${cert.proofKind} marker produced by requestPromotion.`,
+        true
+      );
+    }
+
+    const expectedDigest = computeImageSmoothnessClaimDigest(expectedBinding);
+    if (!SHA256_HEX_PATTERN.test(cert.certificateDigest) || cert.certificateDigest !== expectedDigest) {
+      return reject(
+        'SMOOTHNESS_CERT_DIGEST_MISMATCH',
+        'certificateDigest does not match the canonical SHA-256 claim binding digest for this locus/map/domain.',
+        true
+      );
+    }
+
+    if (typeof options?.smoothnessCertificateVerifier !== 'function') {
+      return reject(
+        'SMOOTHNESS_CERT_VERIFIER_MISSING',
+        'No trusted smoothnessCertificateVerifier supplied; CERTIFIED digest is not self-authenticating.',
+        true
+      );
+    }
+
+    let verifierAccepted = false;
+    try {
+      verifierAccepted = options.smoothnessCertificateVerifier(proof, expectedBinding) === true;
+    } catch {
+      verifierAccepted = false;
+    }
+    if (!verifierAccepted) {
+      return reject(
+        'SMOOTHNESS_CERT_VERIFIER_REJECTED',
+        'smoothnessCertificateVerifier rejected the certificate authenticity for this claim binding.',
+        true
+      );
+    }
+
+    return {
+      status: 'IMAGE_SMOOTHNESS_VERIFIED',
+      evidence: ev,
+      note: `IMAGE_SMOOTHNESS_VERIFIED: Independently certified and verified via smoothnessCertificateVerifier (${proof.methodId}, scope=${ev.claimScope}).`,
+    };
+  }
+
+  return reject(
+    'SMOOTHNESS_TIER_INSUFFICIENT',
+    `Evidence tier "${ev.tier}" is insufficient for IMAGE_SMOOTHNESS_VERIFIED (requires authenticated PROVED or CERTIFIED).`,
+    true
+  );
 }
 
 export function analyzeMapRegularity<P extends Record<string, unknown>>(
@@ -1247,9 +1525,11 @@ export function analyzeMapRegularity<P extends Record<string, unknown>>(
 
       const smoothnessResolution = isChartPole
         ? resolveChartPoleImageSmoothness(
-            locus.id,
+            locus,
+            validDomain,
+            map as Pick<GeometryMap<Record<string, unknown>>, 'id' | 'version'>,
             methodId,
-            options?.independentImageSmoothnessProofs
+            options
           )
         : undefined;
 

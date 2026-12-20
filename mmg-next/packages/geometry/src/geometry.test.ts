@@ -5,6 +5,7 @@ import {
   createValidatedParams,
   makeVerifiedContractEvidence,
   type GeometryMap,
+  type RegisteredTheoremId,
   type ValidatedParams,
 } from '@mmg-next/contracts';
 import { requireScope } from '@mmg-next/evidence';
@@ -17,12 +18,18 @@ import {
   sinDual2,
 } from '@mmg-next/numerics';
 import { readFileSync } from 'node:fs';
-import { createEvidenceRecord, requestPromotion } from '@mmg-next/evidence';
+import {
+  createEvidenceRecord,
+  createFrozenTheoremRegistry,
+  requestPromotion,
+  type TheoremRegistry,
+} from '@mmg-next/evidence';
 import {
   analyzeMapRegularity,
   bracketSpindleRootInFirstHalf,
   bracketSpindleRootInSecondHalf,
   buildImageModelFromRegularityAnalysis,
+  computeImageSmoothnessClaimDigest,
   createKleinFigure8DomainModel,
   createKleinFigure8GeometryMap,
   createSphereDomainModel,
@@ -33,6 +40,8 @@ import {
   evaluatePointDifferentialMetrics,
   makeCustomFalseLocus,
   normalizeLegacyLocusVerificationStatus,
+  type ImageSmoothnessClaimBinding,
+  type IndependentImageSmoothnessProof,
   type RegularityAnalysisReport,
   type TorusFamilyParams,
 } from './index.js';
@@ -564,70 +573,65 @@ test('M3.1.3-B: Active engine files contain zero references to legacy CONFIRMED_
   }
 });
 
-test('M3.1.3-B: Independent smoothness proofs are evaluated separately and never auto-promote weak evidence', () => {
+test('M3.1.3-B.1: Positive PROVED and CERTIFIED smoothness verification procedures (and verifier requirement)', () => {
   const domain = createSphereDomainModel('sphere-s2::smooth-proof-test', true);
   const map = createSphereGeometryMap({ encloseExactPi: true });
   const params = map.validateParams({ R: 2 }).value!;
 
-  // Case 1: Weak / self-consistent proof for north pole -> IMAGE_SMOOTHNESS_DECLARED (NOT VERIFIED)
-  //         No proof for south pole -> IMAGE_SMOOTHNESS_UNVERIFIED
-  const weakNorthEv = createEvidenceRecord({
-    tier: 'VERIFIED_NUM',
-    methodId: 'atlas.chartCheck',
-    independenceLevel: 'SELF_CONSISTENCY',
-    claimScope: 'POINT_VALUE',
-    limitations: ['NOT_CERTIFIED_ATLAS_PROOF'],
+  const makeBinding = (
+    locusId: string,
+    methodId: string
+  ): ImageSmoothnessClaimBinding => ({
+    claim: 'IMAGE_SMOOTHNESS',
+    domainId: domain.id,
+    mapId: map.id,
+    mapVersion: map.version,
+    locusId,
+    methodId,
+    requiredScope: 'COMPACT_DOMAIN',
   });
-  const weakRes = analyzeMapRegularity(domain, map, params, {
-    minBoxWidth: 1e-3,
-    independentImageSmoothnessProofs: [
-      { locusId: 'sphere-north-pole-v0', methodId: 'atlas.chartCheck', evidence: weakNorthEv },
-    ],
-  });
-  assert.equal(weakRes.ok, true);
-  assert.ok(weakRes.value);
-  const weakNorth = weakRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
-  const weakSouth = weakRes.value.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi')!;
-  assert.equal(weakNorth.status, 'CHART_RANK_DROP_CONFIRMED');
-  assert.equal(weakNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
-  assert.equal(weakSouth.status, 'CHART_RANK_DROP_CONFIRMED');
-  assert.equal(weakSouth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_UNVERIFIED');
-  assert.ok(weakRes.value.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
 
-  // Case 2: Certified independent proofs with distinct methodId for both poles -> IMAGE_SMOOTHNESS_VERIFIED
-  const makeCertifiedAtlasEv = (label: string, digestChar: string) => {
+  // Positive A: PROVED via sealed TheoremRegistry + requestPromotion
+  const registry = createFrozenTheoremRegistry([
+    {
+      id: 'THM_SPHERE_STEREOGRAPHIC_ATLAS_CINF',
+      statement: 'Stereographic charts cover S^2 smoothly around poles v=0 and v=pi.',
+      reference: 'Do Carmo, Differential Geometry of Curves and Surfaces, Sec. 2-2',
+    },
+  ]);
+
+  const makeProvedProof = (locusId: string, label: string): IndependentImageSmoothnessProof => {
+    const methodId = `atlas.stereographicTheorem.${label}`;
     const base = createEvidenceRecord({
       tier: 'VERIFIED_NUM',
-      methodId: `atlas.stereographicChart.${label}`,
+      methodId,
       independenceLevel: 'INDEPENDENT_EXTERNAL',
-      claimScope: 'POINT_VALUE',
+      claimScope: 'COMPACT_DOMAIN',
     });
-    const promo = requestPromotion(base, 'CERTIFIED', {
-      certificationProof: {
-        proofKind: 'IEEE754_INTERVAL_THEOREM',
-        unresolvedCount: 0,
-        outwardRoundingVerified: true,
-        certificateDigest: digestChar.repeat(64),
-      },
-      claimScope: 'POINT_VALUE',
+    const promo = requestPromotion(base, 'PROVED', {
+      theoremRegistry: registry,
+      theoremId: 'THM_SPHERE_STEREOGRAPHIC_ATLAS_CINF',
+      predicateVerified: true,
+      claimScope: 'COMPACT_DOMAIN',
     });
     assert.equal(promo.allowed, true);
-    return promo.record;
+    return {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId,
+      methodId,
+      evidence: promo.record,
+    };
   };
 
   const provedRes = analyzeMapRegularity(domain, map, params, {
     minBoxWidth: 1e-3,
+    smoothnessTheoremRegistry: registry,
     independentImageSmoothnessProofs: [
-      {
-        locusId: 'sphere-north-pole-v0',
-        methodId: 'atlas.stereographicChart.north',
-        evidence: makeCertifiedAtlasEv('north', '1'),
-      },
-      {
-        locusId: 'sphere-south-pole-vpi',
-        methodId: 'atlas.stereographicChart.south',
-        evidence: makeCertifiedAtlasEv('south', '2'),
-      },
+      makeProvedProof('sphere-north-pole-v0', 'north'),
+      makeProvedProof('sphere-south-pole-vpi', 'south'),
     ],
   });
   assert.equal(provedRes.ok, true);
@@ -662,35 +666,675 @@ test('M3.1.3-B: Independent smoothness proofs are evaluated separately and never
     false
   );
 
-  // Case 3: Non-independent methodId (same as regularity analyzer) MUST NOT yield IMAGE_SMOOTHNESS_VERIFIED
-  const sameMethodBase = createEvidenceRecord({
-    tier: 'VERIFIED_NUM',
-    methodId: 'geometry.analyzeMapRegularity',
-    independenceLevel: 'INDEPENDENT_EXTERNAL',
-    claimScope: 'POINT_VALUE',
+  // Positive B: CERTIFIED via canonical claim digest + injected smoothnessCertificateVerifier
+  const makeCertifiedProof = (locusId: string, label: string): IndependentImageSmoothnessProof => {
+    const methodId = `atlas.stereographicCert.${label}`;
+    const binding = makeBinding(locusId, methodId);
+    const digest = computeImageSmoothnessClaimDigest(binding);
+    const base = createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    });
+    const promo = requestPromotion(base, 'CERTIFIED', {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: digest,
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    });
+    assert.equal(promo.allowed, true);
+    return {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId,
+      methodId,
+      evidence: promo.record,
+    };
+  };
+
+  const certProofs = [
+    makeCertifiedProof('sphere-north-pole-v0', 'north'),
+    makeCertifiedProof('sphere-south-pole-vpi', 'south'),
+  ];
+
+  // Without smoothnessCertificateVerifier, even a valid requestPromotion CERTIFIED record stays DECLARED
+  const noVerifierRes = analyzeMapRegularity(domain, map, params, {
+    minBoxWidth: 1e-3,
+    independentImageSmoothnessProofs: certProofs,
   });
-  const sameMethodPromo = requestPromotion(sameMethodBase, 'CERTIFIED', {
-    certificationProof: {
-      proofKind: 'IEEE754_INTERVAL_THEOREM',
-      unresolvedCount: 0,
-      outwardRoundingVerified: true,
-      certificateDigest: 'a'.repeat(64),
+  assert.equal(noVerifierRes.ok, true);
+  const nvNorth = noVerifierRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  assert.equal(nvNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
+  assert.ok(nvNorth.notes.some((n) => n.includes('SMOOTHNESS_CERT_VERIFIER_MISSING')));
+  assert.ok(noVerifierRes.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
+
+  // With trusted smoothnessCertificateVerifier checking canonical digest & binding -> VERIFIED
+  const trustedDigests = new Set(
+    certProofs.map((p) => p.evidence.certificationProof!.certificateDigest)
+  );
+  const certVerifiedRes = analyzeMapRegularity(domain, map, params, {
+    minBoxWidth: 1e-3,
+    independentImageSmoothnessProofs: certProofs,
+    smoothnessCertificateVerifier: (proof, expectedBinding) => {
+      const digest = proof.evidence.certificationProof?.certificateDigest;
+      return (
+        typeof digest === 'string' &&
+        digest === computeImageSmoothnessClaimDigest(expectedBinding) &&
+        trustedDigests.has(digest)
+      );
     },
-    claimScope: 'POINT_VALUE',
   });
-  assert.equal(sameMethodPromo.allowed, true);
-  const sameMethodRes = analyzeMapRegularity(domain, map, params, {
+  assert.equal(certVerifiedRes.ok, true);
+  const cvNorth = certVerifiedRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  const cvSouth = certVerifiedRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi')!;
+  assert.equal(cvNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_VERIFIED');
+  assert.equal(cvSouth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_VERIFIED');
+  assert.equal(
+    certVerifiedRes.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'),
+    false
+  );
+
+  // Weak / self-consistent proof for north pole -> DECLARED; missing south pole -> UNVERIFIED
+  const weakNorthEv = createEvidenceRecord({
+    tier: 'VERIFIED_NUM',
+    methodId: 'atlas.chartCheck',
+    independenceLevel: 'SELF_CONSISTENCY',
+    claimScope: 'COMPACT_DOMAIN',
+    limitations: ['NOT_CERTIFIED_ATLAS_PROOF'],
+  });
+  const weakRes = analyzeMapRegularity(domain, map, params, {
     minBoxWidth: 1e-3,
     independentImageSmoothnessProofs: [
       {
+        claim: 'IMAGE_SMOOTHNESS',
+        domainId: domain.id,
+        mapId: map.id,
+        mapVersion: map.version,
         locusId: 'sphere-north-pole-v0',
-        methodId: 'geometry.analyzeMapRegularity',
-        evidence: sameMethodPromo.record,
+        methodId: 'atlas.chartCheck',
+        evidence: weakNorthEv,
       },
     ],
   });
-  assert.equal(sameMethodRes.ok, true);
-  const smNorth = sameMethodRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
-  assert.equal(smNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
-  assert.ok(sameMethodRes.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
+  assert.equal(weakRes.ok, true);
+  const weakNorth = weakRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-north-pole-v0')!;
+  const weakSouth = weakRes.value!.declaredLocusVerifications.find((v) => v.locusId === 'sphere-south-pole-vpi')!;
+  assert.equal(weakNorth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_DECLARED');
+  assert.equal(weakSouth.imageSmoothnessStatus, 'IMAGE_SMOOTHNESS_UNVERIFIED');
+  assert.ok(weakRes.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'));
 });
+
+test('M3.1.3-B.1: All 8 negative provenance scenarios MUST NOT yield IMAGE_SMOOTHNESS_VERIFIED', () => {
+  const domain = createSphereDomainModel('sphere-s2::negative-provenance', true);
+  const map = createSphereGeometryMap({ encloseExactPi: true });
+  const params = map.validateParams({ R: 2 }).value!;
+  const northLocusId = 'sphere-north-pole-v0';
+  const southLocusId = 'sphere-south-pole-vpi';
+
+  const registry = createFrozenTheoremRegistry([
+    {
+      id: 'THM_VALID_ATLAS',
+      statement: 'Valid registered smooth atlas theorem for S^2.',
+      reference: 'Do Carmo, Sec. 2-2',
+    },
+  ]);
+
+  const acceptAllVerifier = () => true;
+
+  const assertRejected = (
+    label: string,
+    proof: IndependentImageSmoothnessProof,
+    expectedCode: string,
+    extraOptions?: {
+      smoothnessTheoremRegistry?: TheoremRegistry;
+      smoothnessCertificateVerifier?: (
+        p: IndependentImageSmoothnessProof,
+        b: ImageSmoothnessClaimBinding
+      ) => boolean;
+    }
+  ) => {
+    const res = analyzeMapRegularity(domain, map, params, {
+      minBoxWidth: 1e-3,
+      independentImageSmoothnessProofs: [proof],
+      ...extraOptions,
+    });
+    assert.equal(res.ok, true, `${label}: analysis should succeed`);
+    const north = res.value!.declaredLocusVerifications.find((v) => v.locusId === northLocusId)!;
+    assert.notEqual(
+      north.imageSmoothnessStatus,
+      'IMAGE_SMOOTHNESS_VERIFIED',
+      `${label}: MUST NOT yield IMAGE_SMOOTHNESS_VERIFIED`
+    );
+    assert.equal(
+      north.imageSmoothnessStatus,
+      'IMAGE_SMOOTHNESS_DECLARED',
+      `${label}: expected IMAGE_SMOOTHNESS_DECLARED`
+    );
+    assert.ok(
+      north.notes.some((n) => n.includes(expectedCode)),
+      `${label}: expected note containing "${expectedCode}", got: ${north.notes.join(' | ')}`
+    );
+    assert.ok(
+      res.value!.evidence.limitations.includes('IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED'),
+      `${label}: limitation IMAGE_SMOOTHNESS_NOT_INDEPENDENTLY_VERIFIED must remain`
+    );
+  };
+
+  const canonicalBinding = (methodId: string, locusId = northLocusId): ImageSmoothnessClaimBinding => ({
+    claim: 'IMAGE_SMOOTHNESS',
+    domainId: domain.id,
+    mapId: map.id,
+    mapVersion: map.version,
+    locusId,
+    methodId,
+    requiredScope: 'COMPACT_DOMAIN',
+  });
+
+  // 1. Forged CERTIFIED EvidenceRecord (plain object bypassing requestPromotion / missing marker)
+  const forgedCertMethod = 'atlas.forgedCert';
+  const forgedCertDigest = computeImageSmoothnessClaimDigest(canonicalBinding(forgedCertMethod));
+  assertRejected(
+    'Negative 1a: forged CERTIFIED missing promotion marker',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: forgedCertMethod,
+      evidence: {
+        contractVersion: CONTRACT_VERSION,
+        tier: 'CERTIFIED',
+        methodId: forgedCertMethod,
+        independenceLevel: 'INDEPENDENT_EXTERNAL',
+        claimScope: 'COMPACT_DOMAIN',
+        certificationProof: {
+          proofKind: 'IEEE754_INTERVAL_THEOREM',
+          unresolvedCount: 0,
+          outwardRoundingVerified: true,
+          certificateDigest: forgedCertDigest,
+        },
+        validityAssumptions: [],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_CERT_PROMOTION_MISSING',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  assertRejected(
+    'Negative 1b: forged CERTIFIED invalid contractVersion',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: forgedCertMethod,
+      evidence: {
+        contractVersion: '0.0.0-fake' as typeof CONTRACT_VERSION,
+        tier: 'CERTIFIED',
+        methodId: forgedCertMethod,
+        independenceLevel: 'INDEPENDENT_EXTERNAL',
+        claimScope: 'COMPACT_DOMAIN',
+        certificationProof: {
+          proofKind: 'IEEE754_INTERVAL_THEOREM',
+          unresolvedCount: 0,
+          outwardRoundingVerified: true,
+          certificateDigest: forgedCertDigest,
+        },
+        validityAssumptions: ['CERTIFIED_PROOF:IEEE754_INTERVAL_THEOREM'],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_EVIDENCE_INVALID',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  // 2. Forged PROVED EvidenceRecord (plain object bypassing requestPromotion / missing THEOREM_VERIFIED marker)
+  const forgedProvedMethod = 'atlas.forgedProved';
+  assertRejected(
+    'Negative 2: forged PROVED missing THEOREM_VERIFIED marker',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: forgedProvedMethod,
+      evidence: {
+        contractVersion: CONTRACT_VERSION,
+        tier: 'PROVED',
+        methodId: forgedProvedMethod,
+        independenceLevel: 'ANALYTICAL_ORACLE',
+        claimScope: 'COMPACT_DOMAIN',
+        theoremId: 'THM_VALID_ATLAS' as RegisteredTheoremId,
+        errorBound: 0,
+        validityAssumptions: [],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_THEOREM_PROMOTION_MISSING',
+    { smoothnessTheoremRegistry: registry }
+  );
+
+  // 3. Mismatch between proof.methodId and evidence.methodId
+  const evMethod = 'atlas.evidenceMethod';
+  const mismatchPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: evMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(evMethod)),
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(mismatchPromo.allowed, true);
+  assertRejected(
+    'Negative 3: proof.methodId !== evidence.methodId',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: 'atlas.differentProofMethod',
+      evidence: mismatchPromo.record,
+    },
+    'SMOOTHNESS_METHOD_ID_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  // 4. Empty, unregistered theoremId, and forged/unsealed TheoremRegistry
+  const unregMethod = 'atlas.unregTheorem';
+  assertRejected(
+    'Negative 4a: empty theoremId',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: unregMethod,
+      evidence: {
+        contractVersion: CONTRACT_VERSION,
+        tier: 'PROVED',
+        methodId: unregMethod,
+        independenceLevel: 'ANALYTICAL_ORACLE',
+        claimScope: 'COMPACT_DOMAIN',
+        theoremId: '   ' as RegisteredTheoremId,
+        errorBound: 0,
+        validityAssumptions: [],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_EVIDENCE_INVALID',
+    { smoothnessTheoremRegistry: registry }
+  );
+
+  assertRejected(
+    'Negative 4b: unregistered theoremId',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: unregMethod,
+      evidence: {
+        contractVersion: CONTRACT_VERSION,
+        tier: 'PROVED',
+        methodId: unregMethod,
+        independenceLevel: 'ANALYTICAL_ORACLE',
+        claimScope: 'COMPACT_DOMAIN',
+        theoremId: 'THM_NOT_IN_REGISTRY' as RegisteredTheoremId,
+        errorBound: 0,
+        validityAssumptions: ['THEOREM_VERIFIED:THM_NOT_IN_REGISTRY'],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_THEOREM_UNVERIFIED',
+    { smoothnessTheoremRegistry: registry }
+  );
+
+  const validProvedPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: 'atlas.validProvedForFakeRegistry',
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'PROVED',
+    {
+      theoremRegistry: registry,
+      theoremId: 'THM_VALID_ATLAS',
+      predicateVerified: true,
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(validProvedPromo.allowed, true);
+  const forgedRegistry = {
+    [Symbol('fake')]: true,
+    has: () => true,
+    get: (id: string) => ({ id, statement: 'fake', reference: 'fake' }),
+    listIds: () => ['THM_VALID_ATLAS'],
+  } as unknown as TheoremRegistry;
+  assertRejected(
+    'Negative 4c: unsealed/forged TheoremRegistry',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: 'atlas.validProvedForFakeRegistry',
+      evidence: validProvedPromo.record,
+    },
+    'SMOOTHNESS_THEOREM_UNVERIFIED',
+    { smoothnessTheoremRegistry: forgedRegistry }
+  );
+
+  // 5. Untrusted/invalid certificationProof (arbitrary digest, unresolvedCount !== 0, verifier rejects)
+  const arbMethod = 'atlas.arbitraryDigest';
+  const arbPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: arbMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: 'a'.repeat(64),
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(arbPromo.allowed, true);
+  assertRejected(
+    'Negative 5a: arbitrary digest not matching canonical claim binding',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: arbMethod,
+      evidence: arbPromo.record,
+    },
+    'SMOOTHNESS_CERT_DIGEST_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  const unresolvedMethod = 'atlas.unresolvedCert';
+  assertRejected(
+    'Negative 5b: certificationProof with unresolvedCount !== 0',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: unresolvedMethod,
+      evidence: {
+        contractVersion: CONTRACT_VERSION,
+        tier: 'CERTIFIED',
+        methodId: unresolvedMethod,
+        independenceLevel: 'INDEPENDENT_EXTERNAL',
+        claimScope: 'COMPACT_DOMAIN',
+        certificationProof: {
+          proofKind: 'IEEE754_INTERVAL_THEOREM',
+          unresolvedCount: 1 as 0,
+          outwardRoundingVerified: true,
+          certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(unresolvedMethod)),
+        },
+        validityAssumptions: ['CERTIFIED_PROOF:IEEE754_INTERVAL_THEOREM'],
+        limitations: [],
+      },
+    },
+    'SMOOTHNESS_EVIDENCE_INVALID',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  const rejectedVerifierMethod = 'atlas.rejectedByVerifier';
+  const rejectedVerifierPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: rejectedVerifierMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(rejectedVerifierMethod)),
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(rejectedVerifierPromo.allowed, true);
+  assertRejected(
+    'Negative 5c: smoothnessCertificateVerifier rejects certificate',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: rejectedVerifierMethod,
+      evidence: rejectedVerifierPromo.record,
+    },
+    'SMOOTHNESS_CERT_VERIFIER_REJECTED',
+    { smoothnessCertificateVerifier: () => false }
+  );
+
+  // 6. Insufficient/missing claimScope (POINT_VALUE and undefined where COMPACT_DOMAIN is required)
+  const lowScopeMethod = 'atlas.lowScope';
+  const lowScopePromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: lowScopeMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'POINT_VALUE',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(lowScopeMethod)),
+      },
+      claimScope: 'POINT_VALUE',
+    }
+  );
+  assert.equal(lowScopePromo.allowed, true);
+  assertRejected(
+    'Negative 6a: insufficient claimScope POINT_VALUE for COMPACT_DOMAIN pole',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: lowScopeMethod,
+      evidence: lowScopePromo.record,
+    },
+    'SMOOTHNESS_SCOPE_UNMET',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  const missingScopeMethod = 'atlas.missingScope';
+  const missingScopePromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: missingScopeMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(missingScopeMethod)),
+      },
+    }
+  );
+  assert.equal(missingScopePromo.allowed, true);
+  assertRejected(
+    'Negative 6b: missing claimScope (undefined)',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: missingScopeMethod,
+      evidence: missingScopePromo.record,
+    },
+    'SMOOTHNESS_SCOPE_UNMET',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  // 7. Proof belonging to another locusId / domainId / mapId / mapVersion / claim
+  const replayMethod = 'atlas.replay';
+  const southDigest = computeImageSmoothnessClaimDigest(canonicalBinding(replayMethod, southLocusId));
+  const southPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: replayMethod,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: southDigest,
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(southPromo.allowed, true);
+  assertRejected(
+    'Negative 7a: south pole proof replayed for north pole (digest mismatch)',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: replayMethod,
+      evidence: southPromo.record,
+    },
+    'SMOOTHNESS_CERT_DIGEST_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  assertRejected(
+    'Negative 7b: wrong domainId binding',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: 'other-domain',
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: replayMethod,
+      evidence: southPromo.record,
+    },
+    'SMOOTHNESS_CLAIM_BINDING_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  assertRejected(
+    'Negative 7c: wrong mapId / mapVersion binding',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: 'other-map',
+      mapVersion: '9.9.9',
+      locusId: northLocusId,
+      methodId: replayMethod,
+      evidence: southPromo.record,
+    },
+    'SMOOTHNESS_CLAIM_BINDING_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  assertRejected(
+    'Negative 7d: wrong claim kind',
+    {
+      claim: 'REGULARITY' as 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: replayMethod,
+      evidence: southPromo.record,
+    },
+    'SMOOTHNESS_CLAIM_BINDING_MISMATCH',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+
+  // 8. Proof produced by same methodId as regularity analyzer (geometry.analyzeMapRegularity)
+  const sameMethodId = 'geometry.analyzeMapRegularity';
+  const sameMethodPromo = requestPromotion(
+    createEvidenceRecord({
+      tier: 'VERIFIED_NUM',
+      methodId: sameMethodId,
+      independenceLevel: 'INDEPENDENT_EXTERNAL',
+      claimScope: 'COMPACT_DOMAIN',
+    }),
+    'CERTIFIED',
+    {
+      certificationProof: {
+        proofKind: 'IEEE754_INTERVAL_THEOREM',
+        unresolvedCount: 0,
+        outwardRoundingVerified: true,
+        certificateDigest: computeImageSmoothnessClaimDigest(canonicalBinding(sameMethodId)),
+      },
+      claimScope: 'COMPACT_DOMAIN',
+    }
+  );
+  assert.equal(sameMethodPromo.allowed, true);
+  assertRejected(
+    'Negative 8: proof produced by same methodId as regularity analysis',
+    {
+      claim: 'IMAGE_SMOOTHNESS',
+      domainId: domain.id,
+      mapId: map.id,
+      mapVersion: map.version,
+      locusId: northLocusId,
+      methodId: sameMethodId,
+      evidence: sameMethodPromo.record,
+    },
+    'SMOOTHNESS_METHOD_NOT_INDEPENDENT',
+    { smoothnessCertificateVerifier: acceptAllVerifier }
+  );
+});
+
