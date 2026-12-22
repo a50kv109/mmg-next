@@ -1,12 +1,21 @@
 # MMG Next — Architecture Status Matrix
 
-| Component / Subsystem | Architectural Tier | Implementation Status | Verification Level | Evidence / Artifacts |
+> **Status Key:** `IMPLEMENTED` · `VERIFIED` · `PARTIALLY IMPLEMENTED` · `SPECIFIED` · `PLANNED` · `RESEARCH`  
+> *(Target architecture reference: [MMG Core Architecture Specification v1.0](MMG_CORE_ARCHITECTURE_SPEC_V1.md))*
+
+| Component / Subsystem | Architectural Layer / Tier | Implementation Status | Verification Status & Basis | Evidence / Artifacts |
 | :--- | :--- | :--- | :--- | :--- |
-| **`@mmg-next/contracts`** | Tier 1 (Core) | IMPLEMENTED | TESTED & VERIFIED | `contracts.test.ts`, `canonicalStateId.test.ts` (13 tests) |
-| **`@mmg-next/evidence`** | Tier 1 (Core) | IMPLEMENTED | TESTED & VERIFIED | `evidence.test.ts` (6 tests) |
-| **`@mmg-next/numerics`** | Tier 1 (Core) | IMPLEMENTED | TESTED & VERIFIED | `ieee754.test.ts`, `intervalBasic.test.ts`, `dual2.test.ts` (25 tests, >1,800 oracle checks, Classic regression) |
-| **Import Boundary Checker** | Tier 1 (Core) | IMPLEMENTED | TESTED & VERIFIED | `checkImportBoundaries.test.ts` (6 tests, 0 violations) |
-| **Möbius Geometric Model** | Tier 2 (Models) | PLANNED / SPECIFIED | UNVERIFIED | Interface specified in `docs/GEOMETRIC_MODEL_INTERFACE.md` (Not yet integrated with core at runtime) |
-| **Sphere / Torus Models** | Tier 2 (Models) | PLANNED | UNVERIFIED | Roadmap R2 |
-| **Möbius Classic Stand** | Tier 3 (Apps) | IMPLEMENTED (Historical) | HISTORICAL VERIFICATION ONLY (Classic R2.1) | Legacy codebase + read-only regression fixtures (`fixtures/classic-regression/`, SHA-256 `97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c`). *Does not imply geometric model adapter verification.* |
-| **Möbius Refactored Stand** | Tier 3 (Apps) | PLANNED | UNVERIFIED | Roadmap R5 |
+| **`@mmg-next/contracts`** | Tier 1 (Core — Layer 1) | `IMPLEMENTED` | `VERIFIED` (M3.1.3-A CI) | `contracts.test.ts` (6), `canonicalStateId.test.ts` (7, `TV-01`–`TV-06`), `domainImageSeparation.test.ts` (7) — **20 local tests** |
+| **`@mmg-next/evidence`** | Tier 1 (Core — Layer 2) | `IMPLEMENTED` | `VERIFIED` (M3.1.3-A CI); B.3 local unverified on `main` | `lattice.ts`, `guard.ts`; CI Run #16 (`83/83`) verified M3.1.3-A; local B.3 (`10` tests in `evidence.test.ts`) pending clean-clone audit |
+| **`@mmg-next/numerics`** (`primitives` + `solvers/intervalAdapter`) | Tier 1 (Core — Layers 3–4) | `PARTIALLY IMPLEMENTED` (`root/` & `GK7_15` missing) | `VERIFIED` (for implemented modules) | `ieee754` (3), `intervalBasic` (7, >1,800 oracle checks), `intervalTrig` (7), `intervalDual1` (4), `dual2` (7, 60-pt Classic R2.1 $\text{relErr} \le 1\text{e-}14$), `intervalAdapter` (3) — **31 local tests** + CI Run #16 |
+| **`@mmg-next/numerics` (`root/`, `GK7_15`, SymPy/mpmath)** | Tier 1 (Core — Layer 5) | `PLANNED` / `SPECIFIED` | Not verified (not implemented) | Reserved `numerics/root` layer slot in `checkImportBoundaries.ts`; scoped in `future/R1_2_NUMERICAL_EXTENSION.md` |
+| **`@mmg-next/topology`** | Tier 1 (Core — Layer 6) | `IMPLEMENTED` | `VERIFIED` (M3.1.3-A CI) | `cellComplex`, `chainComplex`, `exactLinearAlgebra`, `homology`, `vertexLink`, `imageIntegration`; `topology.test.ts` (**9 tests**) + CI Run #16 |
+| **`@mmg-next/geometry`** (`differentialMetrics`, `regularityEngine`, `legacyCompat`, `imageIntegration`) | Tier 1 (Core — Layer 7) | `IMPLEMENTED` | `VERIFIED` (M3.1.3-A CI); B.1–B.3 local unverified on `main` | CI Run #16 (`83/83`) verified M3.1.3-A; local `geometry.test.ts` (**13 tests**) covers B.1–B.3 legacy isolation & multi-proof resolution pending clean-clone audit |
+| **Control Models (Sphere, Torus family, Klein Figure-8)** | Tier 2 (Control Models inside `geometry`) | `IMPLEMENTED` | `VERIFIED` (M3.1.3-A CI + local `geometry.test.ts`) | `packages/geometry/src/controlModels.ts` (`bracketSpindleRoot*`, Sphere, Torus, Klein maps) |
+| **7-Layer Static Import Boundary Checker** | Tier 1 Tooling (`scripts/`) | `IMPLEMENTED` | `VERIFIED` | `checkImportBoundaries.ts`, `checkImportBoundaries.test.ts` (**8 tests**), executed in GitHub CI |
+| **Intersection & Classification Engines (`stubs.ts`)** | Tier 1 Extensions | `SPECIFIED` / `PLANNED` | Not verified (interfaces only) | Transitional contract types in `contracts/src/stubs.ts`; legacy future specs in `future/R3_VERIFICATION_ENGINE.md`, `future/R4_INTERSECTION_ENGINE.md` |
+| **Möbius Geometric Model (`SurfaceModel` Adapter)** | Tier 2 (Models) | `SPECIFIED` / `PLANNED` | Not verified (not implemented) | Specified in `GEOMETRIC_MODEL_INTERFACE.md` and `MOBIUS_REFERENCE_MODEL.md` |
+| **Möbius Classic Stand (`mobius-geometry-stand`)** | Tier 3 (Historical Reference App) | `IMPLEMENTED` (Historical Baseline) | Historical Classic R2.1 / Stage 3A checks (`verify:baseline`, `test:grvl`, `test:golden`) | Preserved legacy root app + read-only regression fixtures (`fixtures/classic-regression/`, SHA-256 `97971adb0f3e566969ee8779abbcde6f08ff270d3cdf6105d428628fc13fff4c`) |
+| **Möbius Refactored / New 2D–3D Research Stands** | Tier 3 (Apps) | `PLANNED` | Not verified (not implemented) | Roadmap Phase 5 (`../ROADMAP.md`; legacy notes in `future/R5_VISUALIZATION_INTEGRATION.md`, `future/R6_RESEARCH_AUTOMATION.md`) |
+| **MMG Core v1.0 Architecture (`CoreObject`, `VerificationRecord`/`EvidenceRecord` split, `WorkspaceContext`, `PatternLibrary`, 3 SPIs)** | Target Core Evolution (`Z-01`–`Z-04` → v1.0) | `SPECIFIED` / `RESEARCH` | Not verified (not implemented) | Canonical specification in [`MMG_CORE_ARCHITECTURE_SPEC_V1.md`](MMG_CORE_ARCHITECTURE_SPEC_V1.md) |
+
